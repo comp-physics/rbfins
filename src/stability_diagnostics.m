@@ -462,7 +462,7 @@ function check_cfl(j, Wcur, dt, h_local, xy1, cfg)
     fprintf('[cfl  %5d] max=%.3g @[(%.3g,%.3g)]\n', j, cfl_max_val, pt(1), pt(2));
   else
     % Build P50/P90/P99 style tag
-    tag = sprintf('P%d=%.3g ', [reshape(prc,1,[]); reshape(cfl_prc_vals,1,[])]);
+    tag = sprintf('P%d=%.3g ', [reshape(prc, 1, []); reshape(cfl_prc_vals, 1, [])]);
     tag = strtrim(tag);
     fprintf('[cfl  %5d] max=%.3g @[(%.3g,%.3g)] %s\n', j, cfl_max_val, pt(1), pt(2), tag);
   end

@@ -259,7 +259,7 @@ if cfg.logging.enable || true  % Always compute for CFL stopping condition
       h_min = min(d2);
       h_med = median(d2);
       fprintf('[diag] spacing: h_min=%.3g, h_med=%.3g (V-grid interior)\n', h_min, h_med);
-      
+
       % Build per-node spacing for full V-grid (interior + boundary)
       h_local = ones(size(xy1, 1), 1) * h_min;  % conservative default for boundaries
       h_local(1:length(xy)) = d2;               % interior nodes use their own spacing
