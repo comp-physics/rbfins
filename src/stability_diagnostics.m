@@ -10,6 +10,8 @@ function varargout = stability_diagnostics(func_name, varargin)
   %   stability_diagnostics('analyze_instability_cause', j, W, p0, bad_idx, loc_str, pt, dt, Dx, Dy, D0_12_x, D0_12_y, xy1, h_min, h_med, cfg)
   %   [loc_str, pt] = stability_diagnostics('classify_node_idx', idx, L_W, boundary_y, boundary_out, boundary_in, boundary_obs, xy1)
   %   stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p, dt_val, Dx, Dy, D0_12_x, D0_12_y, G)
+  %   stability_diagnostics('check_cfl', j, Wcur, dt, h_local, xy1, cfg)
+  %   cfl_max = stability_diagnostics('compute_max_cfl', Wcur, dt, h_local)
 
   switch func_name
     case 'log_step_stats'
@@ -20,6 +22,10 @@ function varargout = stability_diagnostics(func_name, varargin)
       [varargout{1}, varargout{2}] = classify_node_idx(varargin{:});
     case 'save_debug_snapshot'
       save_debug_snapshot(varargin{:});
+    case 'check_cfl'
+      check_cfl(varargin{:});
+    case 'compute_max_cfl'
+      varargout{1} = compute_max_cfl(varargin{:});
     otherwise
       error('Unknown function: %s', func_name);
   end
@@ -413,4 +419,80 @@ function save_debug_snapshot(cfg, j, xy1, W, p, dt_val, Dx, Dy, D0_12_x, D0_12_y
   catch ME
     warning('%s', ['snapshot failed: ' ME.message]);
   end
+end
+
+function check_cfl(j, Wcur, dt, h_local, xy1, cfg)
+  %CHECK_CFL Per-node CFL diagnostics using local spacings
+  %
+  % INPUTS:
+  %   j        - Current time step index
+  %   Wcur     - Current velocity vector [U; V] on V-grid [2*N x 1]
+  %   dt       - Time step size
+  %   h_local  - Per-node spacing on V-grid [N x 1] (use interior d2, boundary = h_min)
+  %   xy1      - V-grid coordinates [N x 2]
+  %   cfg      - Configuration struct
+  %
+  % OUTPUTS: (none) Prints a concise report and warnings based on thresholds
+
+  N = length(h_local);
+  U = Wcur(1:N);
+  V = Wcur(N + 1:end);
+
+  speed = sqrt(max(U.^2 + V.^2, 0));
+  cfl = speed .* (dt ./ max(h_local, eps));
+
+  % Robust stats
+  [cfl_max_val, cfl_max_idx] = max(cfl);
+  pt = xy1(cfl_max_idx, :);
+
+  prc = cfg.logging.cfl_percentiles;
+  prc = prc(:)';  % row
+  prc = prc(isfinite(prc) & prc >= 0 & prc <= 100);
+  prc = unique(prc);
+  cfl_prc_vals = [];
+  if ~isempty(prc)
+    % percentile computation without toolbox
+    cfl_sorted = sort(cfl);
+    k = max(1, min(length(cfl_sorted), round((prc / 100) * length(cfl_sorted))));
+    cfl_prc_vals = cfl_sorted(k);
+  end
+
+  % Print concise line
+  if isempty(cfl_prc_vals)
+    fprintf('[cfl  %5d] max=%.3g @[(%.3g,%.3g)]\n', j, cfl_max_val, pt(1), pt(2));
+  else
+    % Build P50/P90/P99 style tag
+    tag = sprintf('P%d=%.3g ', [reshape(prc,1,[]); reshape(cfl_prc_vals,1,[])]);
+    tag = strtrim(tag);
+    fprintf('[cfl  %5d] max=%.3g @[(%.3g,%.3g)] %s\n', j, cfl_max_val, pt(1), pt(2), tag);
+  end
+
+  % Threshold-based warnings (reuse existing global thresholds)
+  if cfg.logging.cfl_monitoring
+    if isfinite(cfl_max_val) && cfl_max_val > cfg.logging.cfl_critical_threshold
+      fprintf('  [CRITICAL] Local CFL=%.3g > %.3g (reduce dt)\n', cfl_max_val, cfg.logging.cfl_critical_threshold);
+    elseif isfinite(cfl_max_val) && cfl_max_val > cfg.logging.cfl_warning_threshold
+      fprintf('  [WARNING] Local CFL=%.3g > %.3g (approaching limit)\n', cfl_max_val, cfg.logging.cfl_warning_threshold);
+    end
+  end
+end
+
+function cfl_max = compute_max_cfl(Wcur, dt, h_local)
+  %COMPUTE_MAX_CFL Compute maximum CFL number across all nodes
+  %
+  % INPUTS:
+  %   Wcur     - Current velocity vector [U; V] on V-grid [2*N x 1]
+  %   dt       - Time step size
+  %   h_local  - Per-node spacing on V-grid [N x 1]
+  %
+  % OUTPUTS:
+  %   cfl_max  - Maximum CFL number across all nodes
+
+  N = length(h_local);
+  U = Wcur(1:N);
+  V = Wcur(N + 1:end);
+
+  speed = sqrt(max(U.^2 + V.^2, 0));
+  cfl = speed .* (dt ./ max(h_local, eps));
+  cfl_max = max(cfl);
 end

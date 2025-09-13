@@ -161,9 +161,15 @@ function config = config(geometry_type)
   config.logging.velocity_gradients = debug_master;    % Monitor velocity gradient magnitudes
   config.logging.pressure_analysis = debug_master;     % Analyze pressure field behavior
 
+  % Local CFL diagnostics
+  config.logging.cfl_check_frequency = 10;             % Run local CFL check every N steps
+  config.logging.cfl_local_enable = true;              % Enable per-node CFL checks
+  config.logging.cfl_percentiles = [50 90 99];         % Percentiles to report
+
   % Stability thresholds
   config.logging.cfl_warning_threshold = 0.8;          % Warn if CFL > this value
   config.logging.cfl_critical_threshold = 1.5;         % Critical CFL threshold
+  config.logging.cfl_stop_threshold = 0.9;             % Stop simulation if CFL > this value (always active)
   config.logging.velocity_explosion_threshold = 100;  % Velocity magnitude explosion threshold
   config.logging.pressure_explosion_threshold = 1000; % Pressure explosion threshold
   config.logging.divergence_warning_threshold = 10;    % Mass conservation warning

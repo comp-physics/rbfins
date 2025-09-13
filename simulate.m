@@ -250,7 +250,8 @@ dt = cfg.simulation.time_step;  % Time step size
 %% 8.1) Precompute mesh spacing stats for CFL-like diagnostics
 h_min = NaN;
 h_med = NaN;
-if cfg.logging.enable
+h_local = [];  % per-node spacing for local CFL (V-grid length)
+if cfg.logging.enable || true  % Always compute for CFL stopping condition
   try
     [~, D2] = knnsearch(xy, xy, 2);  % 2nd neighbor distance on interior V-grid
     if size(D2, 2) >= 2
@@ -258,6 +259,10 @@ if cfg.logging.enable
       h_min = min(d2);
       h_med = median(d2);
       fprintf('[diag] spacing: h_min=%.3g, h_med=%.3g (V-grid interior)\n', h_min, h_med);
+      
+      % Build per-node spacing for full V-grid (interior + boundary)
+      h_local = ones(size(xy1, 1), 1) * h_min;  % conservative default for boundaries
+      h_local(1:length(xy)) = d2;               % interior nodes use their own spacing
     end
   catch ME
     warning('%s', ['spacing precomp failed: ' ME.message]);
@@ -314,6 +319,23 @@ for j = 1:Nt
   % Diagnostics every N steps
   if cfg.logging.enable && (mod(j, cfg.logging.step_frequency) == 0 || j <= 3)
     stability_diagnostics('log_step_stats', j, W(:, j), W(:, j + 1), dt, Dx, Dy, D0_12_x, D0_12_y, xy1, h_min, h_med, cfg);
+  end
+
+  % Local CFL check every N steps (uses per-node spacing)
+  if cfg.logging.enable && cfg.logging.cfl_local_enable && ~isempty(h_local) && ...
+     mod(j, cfg.logging.cfl_check_frequency) == 0
+    stability_diagnostics('check_cfl', j, W(:, j + 1), dt, h_local, xy1, cfg);
+  end
+
+  % CFL stopping condition (always active, regardless of logging settings)
+  if ~isempty(h_local)
+    cfl_max = stability_diagnostics('compute_max_cfl', W(:, j + 1), dt, h_local);
+    if isfinite(cfl_max) && cfl_max > cfg.logging.cfl_stop_threshold
+      fprintf('\n*** SIMULATION STOPPED: CFL CONDITION VIOLATED ***\n');
+      fprintf('Step: %d, Max CFL: %.3f > %.3f (threshold)\n', j, cfl_max, cfg.logging.cfl_stop_threshold);
+      fprintf('Recommendation: Reduce time step to dt < %.3e\n', dt * cfg.logging.cfl_stop_threshold / cfl_max);
+      break
+    end
   end
 
   % Instability detection and snapshot
