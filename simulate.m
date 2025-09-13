@@ -246,6 +246,8 @@ Dy_b_1 = Vops.Dy_b_1;
 %% 8) Setup time-stepping parameters
 nu = cfg.simulation.viscosity;  % Kinematic viscosity (1/Reynolds number)
 dt = cfg.simulation.time_step;  % Time step size
+dt_original = dt;               % Store original time step for adaptive control
+dt_reductions = 0;              % Counter for number of time step reductions
 
 %% 8.1) Precompute mesh spacing stats for CFL-like diagnostics
 h_min = NaN;
@@ -327,13 +329,75 @@ for j = 1:Nt
     stability_diagnostics('check_cfl', j, W(:, j + 1), dt, h_local, xy1, cfg);
   end
 
-  % CFL stopping condition (always active, regardless of logging settings)
+  % CFL condition check and adaptive time step control (always active)
   if ~isempty(h_local)
     cfl_max = stability_diagnostics('compute_max_cfl', W(:, j + 1), dt, h_local);
-    if isfinite(cfl_max) && cfl_max > cfg.logging.cfl_stop_threshold
+
+    % Check if adaptive time step is enabled
+    if cfg.adaptive_dt.enable && isfinite(cfl_max) && cfl_max > cfg.adaptive_dt.cfl_threshold
+      % Calculate minimum allowed time step
+      dt_min = dt_original * cfg.adaptive_dt.min_factor;
+
+      % Check if we can still reduce the time step
+      if dt > dt_min && dt_reductions < cfg.adaptive_dt.max_reductions
+        % Reduce time step
+        dt_new = dt * cfg.adaptive_dt.reduction_factor;
+        dt_new = max(dt_new, dt_min);  % Don't go below minimum
+
+        fprintf('\n*** ADAPTIVE TIME STEP REDUCTION ***\n');
+        fprintf('Step: %d, CFL: %.3f > %.3f (threshold)\n', j, cfl_max, cfg.adaptive_dt.cfl_threshold);
+        fprintf('Reducing time step: %.3e -> %.3e (factor: %.2f)\n', dt, dt_new, dt_new / dt);
+        fprintf('Reductions so far: %d/%d\n', dt_reductions + 1, cfg.adaptive_dt.max_reductions);
+
+        dt = dt_new;
+        dt_reductions = dt_reductions + 1;
+
+        % Recompute this time step with new dt
+        % Need to redo the fractional step with smaller time step
+        try
+          if j < 3
+            W(:, j + 1) = W(:, j);  % Copy previous solution for startup
+          else
+            [W(:, j + 1), p0] = NS_2d_fractional_step_PHS(dt, nu, W(:, j - 1), W(:, j), ...
+                                                          Dy, Dx, L_inv_s, L_u_inv, L_v_inv, ...
+                                                          L0, L_B, L_B_obs, L_W, L_B_y, ...
+                                                          length(boundary_s), D0_12_x, D0_12_y, ...
+                                                          D0_21_x, D0_21_y, Dy_b, Dy_b_1, ...
+                                                          D0_21_x_obs, D0_21_y_obs, p0, W(:, 1), cfg);
+          end
+
+          % Check CFL again with new time step
+          cfl_max_new = stability_diagnostics('compute_max_cfl', W(:, j + 1), dt, h_local);
+          fprintf('New CFL after reduction: %.3f\n', cfl_max_new);
+
+        catch ME
+          fprintf('Error with reduced time step: %s\n', ME.message);
+          if cfg.logging.snapshot_on_nan
+            stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p0, dt, Dx, Dy, D0_12_x, D0_12_y, G);
+          end
+          rethrow(ME);
+        end
+
+      else
+        % Cannot reduce time step further - stop simulation
+        fprintf('\n*** SIMULATION STOPPED: CFL CONDITION VIOLATED ***\n');
+        fprintf('Step: %d, Max CFL: %.3f > %.3f (threshold)\n', j, cfl_max, cfg.adaptive_dt.cfl_threshold);
+        if dt <= dt_min
+          fprintf('Time step at minimum limit: dt = %.3e (%.1f%% of original)\n', dt, 100 * dt / dt_original);
+        end
+        if dt_reductions >= cfg.adaptive_dt.max_reductions
+          fprintf('Maximum reductions reached: %d/%d\n', dt_reductions, cfg.adaptive_dt.max_reductions);
+        end
+        fprintf('Final recommendation: Reduce mesh size or increase viscosity\n');
+        break
+      end
+
+    elseif ~cfg.adaptive_dt.enable && isfinite(cfl_max) && cfl_max > cfg.logging.cfl_stop_threshold
+      % Original stopping behavior when adaptive time step is disabled
       fprintf('\n*** SIMULATION STOPPED: CFL CONDITION VIOLATED ***\n');
       fprintf('Step: %d, Max CFL: %.3f > %.3f (threshold)\n', j, cfl_max, cfg.logging.cfl_stop_threshold);
       fprintf('Recommendation: Reduce time step to dt < %.3e\n', dt * cfg.logging.cfl_stop_threshold / cfl_max);
+      fprintf('Or enable adaptive time step: cfg.adaptive_dt.enable = true\n');
       break
     end
   end

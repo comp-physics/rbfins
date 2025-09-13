@@ -89,6 +89,13 @@ function config = config(geometry_type)
       error('Unknown geometry type: %s. Supported types: cylinder, ellipse, rectangle, airfoil, multi', geometry_type);
   end
 
+  % Adaptive time step control
+  config.adaptive_dt.enable = true;                   % Enable adaptive time step reduction
+  config.adaptive_dt.cfl_threshold = 0.6;              % CFL threshold for time step reduction
+  config.adaptive_dt.reduction_factor = 0.5;           % Factor to reduce time step by (dt_new = dt * factor)
+  config.adaptive_dt.min_factor = 0.01;                % Minimum time step as fraction of original (dt_min = dt_0 * min_factor)
+  config.adaptive_dt.max_reductions = 10;              % Maximum number of consecutive reductions allowed
+
   %% RBF-FD Algorithm Parameters
   % Main stencil sizes
   config.rbf.stencil_size_main = 35;
@@ -141,9 +148,9 @@ function config = config(geometry_type)
   debug_master = false;                         % Master switch for all debug features
 
   % Local CFL diagnostics
-  config.logging.cfl_check_frequency = 10;             % Run local CFL check every N steps
-  config.logging.cfl_local_enable = true;              % Enable per-node CFL checks
-  config.logging.cfl_percentiles = [50 90 99];         % Percentiles to report
+  config.logging.cfl_check_frequency = 1;             % Run local CFL check every N steps
+  config.logging.cfl_local_enable = true;             % Enable per-node CFL checks
+  config.logging.cfl_percentiles = [90];              % Percentiles to report
 
   % Individual debug settings (controlled by master switch unless overridden)
   config.logging.enable = debug_master;                % Enable debug logging
@@ -170,8 +177,8 @@ function config = config(geometry_type)
   config.logging.cfl_warning_threshold = 0.8;          % Warn if CFL > this value
   config.logging.cfl_critical_threshold = 1.5;         % Critical CFL threshold
   config.logging.cfl_stop_threshold = 0.9;             % Stop simulation if CFL > this value (always active)
-  config.logging.velocity_explosion_threshold = 100;  % Velocity magnitude explosion threshold
-  config.logging.pressure_explosion_threshold = 1000; % Pressure explosion threshold
+  config.logging.velocity_explosion_threshold = 100;   % Velocity magnitude explosion threshold
+  config.logging.pressure_explosion_threshold = 1000;  % Pressure explosion threshold
   config.logging.divergence_warning_threshold = 10;    % Mass conservation warning
   config.logging.divergence_critical_threshold = 100;  % Mass conservation critical
   config.logging.condition_number_threshold = 1e12;    % Matrix conditioning threshold
