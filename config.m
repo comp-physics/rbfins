@@ -140,6 +140,11 @@ function config = config(geometry_type)
   % Master debug switch - set to true to enable all debug features
   debug_master = false;                         % Master switch for all debug features
 
+  % Local CFL diagnostics
+  config.logging.cfl_check_frequency = 10;             % Run local CFL check every N steps
+  config.logging.cfl_local_enable = true;              % Enable per-node CFL checks
+  config.logging.cfl_percentiles = [50 90 99];         % Percentiles to report
+
   % Individual debug settings (controlled by master switch unless overridden)
   config.logging.enable = debug_master;                % Enable debug logging
   config.logging.step_frequency = 3;                   % Print diagnostics every N steps
@@ -160,11 +165,6 @@ function config = config(geometry_type)
   config.logging.mass_conservation = debug_master;     % Monitor mass conservation (divergence)
   config.logging.velocity_gradients = debug_master;    % Monitor velocity gradient magnitudes
   config.logging.pressure_analysis = debug_master;     % Analyze pressure field behavior
-
-  % Local CFL diagnostics
-  config.logging.cfl_check_frequency = 10;             % Run local CFL check every N steps
-  config.logging.cfl_local_enable = true;              % Enable per-node CFL checks
-  config.logging.cfl_percentiles = [50 90 99];         % Percentiles to report
 
   % Stability thresholds
   config.logging.cfl_warning_threshold = 0.8;          % Warn if CFL > this value
