@@ -1,20 +1,20 @@
-function visualize_final(cfg, doPlot, xy1, W, ~, x_min, x_max, y_min, y_max, Dx, Dy)
+function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_max, Dx, Dy)
   %VISUALIZE_FINAL Create visualization of final simulation results
   %
   % This function creates a plot of the final vorticity field if plotting is enabled.
   %
   % INPUTS:
-  %   cfg    - Configuration structure
-  %   doPlot - Boolean indicating if plotting should be enabled
-  %   xy1    - Complete velocity grid coordinates
-  %   W      - Velocity solution matrix [U; V] for all time steps
-  %   Nt     - Number of time steps
-  %   x_min  - Minimum x-coordinate of domain
-  %   x_max  - Maximum x-coordinate of domain
-  %   y_min  - Minimum y-coordinate of domain
-  %   y_max  - Maximum y-coordinate of domain
-  %   Dx     - RBF-FD differentiation matrix for d/dx operator
-  %   Dy     - RBF-FD differentiation matrix for d/dy operator
+  %   cfg      - Configuration structure
+  %   doPlot   - Boolean indicating if plotting should be enabled
+  %   xy1      - Complete velocity grid coordinates
+  %   W_final  - Final velocity solution vector [U; V] (single time step)
+  %   Nt       - Number of time steps (unused, kept for compatibility)
+  %   x_min    - Minimum x-coordinate of domain
+  %   x_max    - Maximum x-coordinate of domain
+  %   y_min    - Minimum y-coordinate of domain
+  %   y_max    - Maximum y-coordinate of domain
+  %   Dx       - RBF-FD differentiation matrix for d/dx operator
+  %   Dy       - RBF-FD differentiation matrix for d/dy operator
 
   % Only plot if plotting is enabled
   if ~doPlot
@@ -29,12 +29,11 @@ function visualize_final(cfg, doPlot, xy1, W, ~, x_min, x_max, y_min, y_max, Dx,
   figure('Name', 'Vorticity Field (1/Re = 1e-2)');
   colormap(jet);
 
-  % Extract final time step velocity components
-  % W is structured as W(:, time_step) where each column is a time step
-  % The velocity vector is [U; V] stacked vertically
+  % Extract velocity components from final solution vector
+  % W_final is structured as [U; V] stacked vertically (single time step)
   n_nodes = length(xy1);
-  U_final = W(1:n_nodes, end); % Final u-velocity (last time step)
-  V_final = W(n_nodes + 1:end, end); % Final v-velocity (last time step)
+  U_final = W_final(1:n_nodes); % Final u-velocity
+  V_final = W_final(n_nodes + 1:end); % Final v-velocity
 
   % Compute vorticity: omega = dv/dx - du/dy using RBF-FD operators
   % These operators are designed for scattered nodes and use local stencils
@@ -116,10 +115,14 @@ function visualize_final(cfg, doPlot, xy1, W, ~, x_min, x_max, y_min, y_max, Dx,
   grid minor;
 
   fprintf('U-velocity field statistics:\n');
-  fprintf('  Min u-velocity: %.6f\n', min(U_final));
-  fprintf('  Max u-velocity: %.6f\n', max(U_final));
-  fprintf('  Mean u-velocity: %.6f\n', mean(U_final));
-  fprintf('  RMS u-velocity: %.6f\n', sqrt(mean(U_final.^2)));
+  u_min = min(U_final);
+  u_max = max(U_final);
+  u_mean = mean(U_final);
+  u_rms = sqrt(mean(U_final.^2));
+  fprintf('  Min u-velocity: %.6f\n', u_min);
+  fprintf('  Max u-velocity: %.6f\n', u_max);
+  fprintf('  Mean u-velocity: %.6f\n', u_mean);
+  fprintf('  RMS u-velocity: %.6f\n', u_rms);
 
   drawnow;
 
@@ -156,10 +159,14 @@ function visualize_final(cfg, doPlot, xy1, W, ~, x_min, x_max, y_min, y_max, Dx,
   grid minor;
 
   fprintf('V-velocity field statistics:\n');
-  fprintf('  Min v-velocity: %.6f\n', min(V_final));
-  fprintf('  Max v-velocity: %.6f\n', max(V_final));
-  fprintf('  Mean v-velocity: %.6f\n', mean(V_final));
-  fprintf('  RMS v-velocity: %.6f\n', sqrt(mean(V_final.^2)));
+  v_min = min(V_final);
+  v_max = max(V_final);
+  v_mean = mean(V_final);
+  v_rms = sqrt(mean(V_final.^2));
+  fprintf('  Min v-velocity: %.6f\n', v_min);
+  fprintf('  Max v-velocity: %.6f\n', v_max);
+  fprintf('  Mean v-velocity: %.6f\n', v_mean);
+  fprintf('  RMS v-velocity: %.6f\n', v_rms);
 
   drawnow;
 
