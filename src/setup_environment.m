@@ -57,11 +57,24 @@ function [doPlot, isCI, isTest, Nt] = setup_environment(cfg, scriptDir)
     end
   end
 
-  % Configure number of time steps based on environment
-  % Use reduced time steps for CI environment to keep tests fast
-  Nt = cfg.simulation.num_time_steps;
-  if isCI || isTest
-    Nt = cfg.simulation.num_time_steps_ci; % Reduced steps for fast CI testing
+  % Configure number of time steps based on environment and simulation mode
+  if cfg.simulation.use_end_time
+    % Time-based simulation: calculate Nt from end_time and time_step
+    end_time = cfg.simulation.end_time;
+    if isCI || isTest
+      end_time = cfg.simulation.end_time_ci; % Reduced time for fast CI testing
+    end
+    Nt = ceil(end_time / cfg.simulation.time_step);
+    fprintf('Time-based simulation: end_time=%.3f, dt=%.3e -> Nt=%d steps\n', ...
+            end_time, cfg.simulation.time_step, Nt);
+  else
+    % Step-based simulation: use traditional num_time_steps
+    Nt = cfg.simulation.num_time_steps;
+    if isCI || isTest
+      Nt = cfg.simulation.num_time_steps_ci; % Reduced steps for fast CI testing
+    end
+    fprintf('Step-based simulation: Nt=%d steps, dt=%.3e -> end_time=%.3f\n', ...
+            Nt, cfg.simulation.time_step, Nt * cfg.simulation.time_step);
   end
 
 end

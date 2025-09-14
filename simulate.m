@@ -24,12 +24,25 @@ if isempty(config_func_name)
   config_func_name = 'config';
 end
 
-if isempty(geometry_type)
-  % Default behavior - call config function without arguments
-  cfg = config();
+% Check for configuration loading options
+load_cfg_file = getenv('LOAD_CFG_FILE');
+
+if ~isempty(load_cfg_file) && exist(load_cfg_file, 'file')
+  % Load configuration from file
+  load(load_cfg_file, 'cfg');
+  fprintf('Configuration loaded from file: %s\n', load_cfg_file);
+elseif ~exist('cfg', 'var') || isempty(cfg)
+  % Load configuration from config() function
+  if isempty(geometry_type)
+    % Default behavior - call config function without arguments
+    cfg = config();
+  else
+    % Pass geometry type to config function
+    cfg = config(geometry_type);
+  end
+  fprintf('Configuration loaded from config() function\n');
 else
-  % Pass geometry type to config function
-  cfg = config(geometry_type);
+  fprintf('Using pre-existing configuration (cfg already defined)\n');
 end
 
 %% 1) Setup environment and dependencies
@@ -246,11 +259,27 @@ Dy_b_1 = Vops.Dy_b_1;
 %% 8) Setup time-stepping parameters
 nu = cfg.simulation.viscosity;  % Kinematic viscosity (1/Reynolds number)
 dt = cfg.simulation.time_step;  % Time step size
+dt_original = dt;               % Store original time step for adaptive control
+dt_reductions = 0;              % Counter for number of time step reductions
+
+% Time tracking for time-based simulation control
+current_time = 0.0;             % Current simulation time
+if cfg.simulation.use_end_time
+  target_end_time = cfg.simulation.end_time;
+  if isCI || isTest
+    target_end_time = cfg.simulation.end_time_ci;
+  end
+  fprintf('Time-based simulation: target end time = %.3f\n', target_end_time);
+else
+  target_end_time = Nt * dt_original;  % Equivalent end time for step-based simulation
+  fprintf('Step-based simulation: equivalent end time = %.3f\n', target_end_time);
+end
 
 %% 8.1) Precompute mesh spacing stats for CFL-like diagnostics
 h_min = NaN;
 h_med = NaN;
-if cfg.logging.enable
+h_local = [];  % per-node spacing for local CFL (V-grid length)
+if cfg.logging.enable || true  % Always compute for CFL stopping condition
   try
     [~, D2] = knnsearch(xy, xy, 2);  % 2nd neighbor distance on interior V-grid
     if size(D2, 2) >= 2
@@ -258,6 +287,10 @@ if cfg.logging.enable
       h_min = min(d2);
       h_med = median(d2);
       fprintf('[diag] spacing: h_min=%.3g, h_med=%.3g (V-grid interior)\n', h_min, h_med);
+
+      % Build per-node spacing for full V-grid (interior + boundary)
+      h_local = ones(size(xy1, 1), 1) * h_min;  % conservative default for boundaries
+      h_local(1:length(xy)) = d2;               % interior nodes use their own spacing
     end
   catch ME
     warning('%s', ['spacing precomp failed: ' ME.message]);
@@ -265,7 +298,13 @@ if cfg.logging.enable
 end
 
 %% 9) Initialize simulation state
-[W, p0] = init_state(xy1, xy1_s, boundary_obs, Nt);
+% Calculate memory allocation needs for time-based simulations
+if cfg.simulation.use_end_time
+  Nt_alloc = 10 * Nt;  % Allow more steps for time-based simulation with adaptive dt
+else
+  Nt_alloc = Nt;       % Traditional step limit
+end
+[W, p0] = init_state(xy1, xy1_s, boundary_obs, Nt_alloc);
 
 % Define useful index lengths for boundary handling
 L_B = length(boundary_obs) + length(boundary_in);   % Total special boundaries
@@ -281,9 +320,39 @@ Idx_out_s = length(xy_s) + 1 + length(boundary_y_s): ...
             length(xy_s) + length(boundary_out_s) + length(boundary_y_s);  % Outlet pressure indices
 
 %% 10) Main time-stepping loop: Fractional Step Method
-for j = 1:Nt
+j = 0;
+max_steps = Nt_alloc;  % Use the same allocation limit as memory
+
+while true
+  j = j + 1;
+
+  % Check termination conditions
+  if cfg.simulation.use_end_time
+    % Time-based termination: check if we've reached target time
+    if current_time >= target_end_time
+      fprintf('Time-based termination: reached target time %.3f at step %d\n', target_end_time, j - 1);
+      break
+    end
+    % Safety check for time-based simulation
+    if j > max_steps
+      fprintf('WARNING: Exceeded maximum step limit (%d). Current time: %.3f, target: %.3f\n', ...
+              max_steps, current_time, target_end_time);
+      fprintf('This may indicate excessive time step reduction. Consider adjusting parameters.\n');
+      break
+    end
+  else
+    % Step-based termination: check if we've completed all steps
+    if j > Nt
+      break
+    end
+  end
+
   if cfg.simulation.show_progress && ~isCI && ~isTest
-    disp(['Time step j = ' num2str(j)]);
+    if cfg.simulation.use_end_time
+      disp(['Time step j = ' num2str(j) ', time = ' num2str(current_time, '%.3f') '/' num2str(target_end_time, '%.3f')]);
+    else
+      disp(['Time step j = ' num2str(j)]);
+    end
   end
 
   try
@@ -311,31 +380,464 @@ for j = 1:Nt
     rethrow(ME);
   end
 
+  % Comprehensive instability detection
+  if cfg.logging.immediate_nan_check || cfg.logging.comprehensive_instability_check
+    instability_detected = false;
+    instability_type = '';
+    bad_idx = 1;
+
+    % Extract current velocity components for detailed analysis
+    n_nodes = length(xy1);
+    U_current = W(1:n_nodes, j + 1);           % Current u-velocity
+    V_current = W(n_nodes + 1:end, j + 1);     % Current v-velocity
+
+    % Check for NaNs/Infs and near-zero collapse using comprehensive validator
+    p_for_check = [];
+    if exist('p0', 'var') && ~isempty(p0)
+      p_for_check = p0;
+    end
+
+    [is_valid, failure_type, failure_details] = check_solution_validity(W(:, j + 1), p_for_check, 1e-12);
+
+    % Additional explicit checks for zero velocity fields (like visualization does)
+    u_max = max(abs(U_current));
+    v_max = max(abs(V_current));
+    vel_magnitude_max = max(sqrt(U_current.^2 + V_current.^2));
+
+    % Optional debug output to show detection is running every step
+    if cfg.logging.enable && j <= 5  % Show for first few steps only
+      fprintf('[debug step %d] Instability check: %s (vel_max=%.3e, u_max=%.3e, v_max=%.3e, |V|_max=%.3e)\n', ...
+              j, string(is_valid), max(abs(W(:, j + 1))), u_max, v_max, vel_magnitude_max);
+    end
+
+    % Explicit zero velocity field checks (same as visualization warnings)
+    if ~is_valid
+      % Already caught by comprehensive validator
+    elseif u_max == 0 && v_max == 0
+      is_valid = false;
+      failure_type = 'Complete velocity field collapse - all U and V components are zero';
+      instability_detected = true;
+      instability_type = failure_type;
+    elseif vel_magnitude_max == 0
+      is_valid = false;
+      failure_type = 'Velocity magnitude field collapse - all |V| components are zero';
+      instability_detected = true;
+      instability_type = failure_type;
+    elseif u_max < 1e-15 && v_max < 1e-15
+      is_valid = false;
+      failure_type = 'Near-complete velocity field collapse - all components below machine precision';
+      instability_detected = true;
+      instability_type = failure_type;
+    end
+
+    if ~is_valid
+      instability_detected = true;
+      instability_type = failure_type;
+
+      % Immediate notification of detection
+      fprintf('\n🚨 IMMEDIATE DETECTION at step %d: %s\n', j, failure_type);
+
+      % Find representative bad index based on failure type
+      if contains(failure_type, 'NaN/Inf in velocity')
+        bad_idx = find(~isfinite(W(:, j + 1)), 1, 'first');
+      elseif contains(failure_type, 'NaN/Inf in pressure')
+        bad_idx = find(~isfinite(p0), 1, 'first') + length(W(:, j + 1));
+      elseif contains(failure_type, 'collapsed to zero') || contains(failure_type, 'mostly collapsed')
+        bad_idx = 1;  % Representative index for collapse
+      else
+        bad_idx = 1;  % Default
+      end
+
+      % Add detailed failure information to output
+      fprintf('\nDetailed failure analysis:\n');
+      fprintf('  Velocity nodes: %d\n', failure_details.velocity_nodes);
+      if failure_details.velocity_nan_count > 0
+        fprintf('  Velocity NaN/Inf count: %d (%.1f%%)\n', failure_details.velocity_nan_count, ...
+                100 * failure_details.velocity_nan_count / failure_details.velocity_nodes);
+      end
+      if failure_details.velocity_zero_count > 0
+        fprintf('  Velocity near-zero count: %d (%.1f%%) [tolerance: %.0e]\n', ...
+                failure_details.velocity_zero_count, ...
+                100 * failure_details.velocity_zero_count / failure_details.velocity_nodes, ...
+                failure_details.tolerance);
+      end
+      fprintf('  Velocity field: max=%.3e, mean=%.3e\n', failure_details.velocity_max, failure_details.velocity_mean);
+
+      if ~isempty(p_for_check)
+        fprintf('  Pressure nodes: %d\n', failure_details.pressure_nodes);
+        if isfield(failure_details, 'pressure_nan_count') && failure_details.pressure_nan_count > 0
+          fprintf('  Pressure NaN/Inf count: %d (%.1f%%)\n', failure_details.pressure_nan_count, ...
+                  100 * failure_details.pressure_nan_count / failure_details.pressure_nodes);
+        end
+        fprintf('  Pressure field: max=%.3e, mean=%.3e\n', failure_details.pressure_max, failure_details.pressure_mean);
+      end
+
+      % Check for velocity explosion (separate from validity check)
+    elseif max(abs(W(:, j + 1))) > cfg.logging.velocity_explosion_threshold
+      instability_detected = true;
+      instability_type = 'Velocity explosion';
+      [~, bad_idx] = max(abs(W(:, j + 1)));
+
+      % Check for pressure explosion (if pressure is available)
+    elseif exist('p0', 'var') && max(abs(p0)) > cfg.logging.pressure_explosion_threshold
+      instability_detected = true;
+      instability_type = 'Pressure explosion';
+      [~, bad_idx] = max(abs(p0));
+      bad_idx = bad_idx + length(W(:, j + 1));  % Adjust index for pressure grid
+    end
+
+    if instability_detected
+      [loc_str, pt] = stability_diagnostics('classify_node_idx', bad_idx, L_W, boundary_y, boundary_out, boundary_in, boundary_obs, xy1);
+
+      fprintf('\n*** SIMULATION INSTABILITY DETECTED ***\n');
+      fprintf('Type: %s\n', instability_type);
+      if isnan(pt(1)) || isnan(pt(2))
+        fprintf('Step: %d, Index: %d, Location: %s (coordinates not available)\n', j, bad_idx, loc_str);
+      else
+        fprintf('Step: %d, Index: %d, Location: %s at (%.3g, %.3g)\n', j, bad_idx, loc_str, pt(1), pt(2));
+      end
+      fprintf('Time: %.6f, dt: %.3e\n', current_time, dt);
+
+      % Report current solution statistics
+      vel_max = max(abs(W(:, j + 1)));
+      vel_mean = mean(abs(W(:, j + 1)));
+      fprintf('Velocity stats: max=%.3e, mean=%.3e\n', vel_max, vel_mean);
+      if exist('p0', 'var')
+        p_max = max(abs(p0));
+        p_mean = mean(abs(p0));
+        fprintf('Pressure stats: max=%.3e, mean=%.3e\n', p_max, p_mean);
+      end
+
+      % Check if this might be related to CFL conditions
+      if ~isempty(h_local)
+        try
+          cfl_conv_max = stability_diagnostics('compute_max_cfl', W(:, j), dt, h_local);  % Use previous step
+          cfl_visc_max = stability_diagnostics('compute_max_cfl_viscous', dt, nu, h_local);
+          fprintf('CFL conditions at failure: conv=%.3f, visc=%.3f\n', cfl_conv_max, cfl_visc_max);
+
+          if cfl_conv_max > 1.0 || cfl_visc_max > 1.0
+            fprintf('LIKELY CAUSE: CFL condition violation (>1.0 indicates instability)\n');
+            if ~cfg.adaptive_dt.enable
+              fprintf('RECOMMENDATION: Enable adaptive time step (cfg.adaptive_dt.enable = true)\n');
+            else
+              fprintf('RECOMMENDATION: Lower CFL thresholds or reduce initial time step\n');
+            end
+          elseif strcmp(instability_type, 'Velocity collapse (all velocities → 0)')
+            fprintf('LIKELY CAUSE: Numerical damping or boundary condition issues\n');
+            fprintf('RECOMMENDATION: Check boundary conditions and reduce viscosity\n');
+          elseif contains(instability_type, 'explosion')
+            fprintf('LIKELY CAUSE: Numerical instability or insufficient time step\n');
+            fprintf('RECOMMENDATION: Reduce time step significantly\n');
+          end
+        catch
+          fprintf('Could not compute CFL conditions for analysis\n');
+        end
+      end
+
+      % Perform detailed instability analysis
+      stability_diagnostics('analyze_instability_cause', j, W, p0, bad_idx, loc_str, pt, dt, Dx, Dy, D0_12_x, D0_12_y, xy1, h_min, h_med, cfg);
+
+      if cfg.logging.snapshot_on_nan
+        stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p0, dt, Dx, Dy, D0_12_x, D0_12_y, G);
+      end
+      break  % Stop simulation immediately
+    end
+  end
+
   % Diagnostics every N steps
   if cfg.logging.enable && (mod(j, cfg.logging.step_frequency) == 0 || j <= 3)
     stability_diagnostics('log_step_stats', j, W(:, j), W(:, j + 1), dt, Dx, Dy, D0_12_x, D0_12_y, xy1, h_min, h_med, cfg);
   end
 
-  % Instability detection and snapshot
-  if any(~isfinite(W(:, j + 1)))
-    bad_idx = find(~isfinite(W(:, j + 1)), 1, 'first');
-    [loc_str, pt] = stability_diagnostics('classify_node_idx', bad_idx, L_W, boundary_y, boundary_out, boundary_in, boundary_obs, xy1);
-
-    fprintf('\n*** SIMULATION INSTABILITY DETECTED ***\n');
-    fprintf('Step: %d, Index: %d, Location: %s at (%.3g, %.3g)\n', j, bad_idx, loc_str, pt(1), pt(2));
-
-    % Perform detailed instability analysis
-    stability_diagnostics('analyze_instability_cause', j, W, p0, bad_idx, loc_str, pt, dt, Dx, Dy, D0_12_x, D0_12_y, xy1, h_min, h_med, cfg);
-
-    if cfg.logging.snapshot_on_nan
-      stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p0, dt, Dx, Dy, D0_12_x, D0_12_y, G);
-    end
-    break
+  % Local CFL check every N steps (uses per-node spacing with both convective and viscous)
+  if cfg.logging.enable && cfg.logging.cfl_local_enable && ~isempty(h_local) && ...
+     mod(j, cfg.logging.cfl_check_frequency) == 0
+    stability_diagnostics('check_cfl_combined', j, W(:, j + 1), dt, nu, h_local, xy1, cfg);
   end
+
+  % Periodic health check for gradual instabilities
+  if cfg.logging.periodic_health_check && mod(j, cfg.logging.health_check_frequency) == 0
+    vel_max = max(abs(W(:, j + 1)));
+    vel_mean = mean(abs(W(:, j + 1)));
+    vel_std = std(abs(W(:, j + 1)));
+
+    fprintf('[health %5d] t=%.3f, vel: max=%.3e, mean=%.3e, std=%.3e', j, current_time, vel_max, vel_mean, vel_std);
+
+    % Check for concerning trends
+    if vel_max > cfg.logging.velocity_explosion_threshold * 0.1  % 10% of explosion threshold
+      fprintf(' [WARNING: High velocities detected]');
+    elseif vel_max < 1e-8 && j > 100  % Very low velocities after startup
+      fprintf(' [WARNING: Very low velocities]');
+    elseif vel_std / vel_mean > 100  % High variability
+      fprintf(' [WARNING: High velocity variability]');
+    end
+
+    if exist('p0', 'var')
+      p_max = max(abs(p0));
+      fprintf(', p_max=%.3e', p_max);
+      if p_max > cfg.logging.pressure_explosion_threshold * 0.1
+        fprintf(' [WARNING: High pressures]');
+      end
+    end
+
+    fprintf('\n');
+  end
+
+  % CFL condition check and adaptive time step control (always active)
+  if ~isempty(h_local)
+    cfl_conv_max = stability_diagnostics('compute_max_cfl', W(:, j + 1), dt, h_local);
+    cfl_visc_max = stability_diagnostics('compute_max_cfl_viscous', dt, nu, h_local);
+
+    % Check both convective and viscous CFL conditions
+    cfl_violation = false;
+    violation_type = '';
+
+    if cfg.adaptive_dt.enable
+      if isfinite(cfl_conv_max) && cfl_conv_max > cfg.adaptive_dt.cfl_threshold
+        cfl_violation = true;
+        violation_type = sprintf('Convective CFL: %.3f > %.3f', cfl_conv_max, cfg.adaptive_dt.cfl_threshold);
+      elseif isfinite(cfl_visc_max) && cfl_visc_max > cfg.adaptive_dt.cfl_viscous_threshold
+        cfl_violation = true;
+        violation_type = sprintf('Viscous CFL: %.3f > %.3f', cfl_visc_max, cfg.adaptive_dt.cfl_viscous_threshold);
+      end
+
+      if cfl_violation
+        % Calculate minimum allowed time step
+        dt_min = dt_original * cfg.adaptive_dt.min_factor;
+
+        % Check if we can still reduce the time step
+        if dt > dt_min && dt_reductions < cfg.adaptive_dt.max_reductions
+          % Reduce time step
+          dt_new = dt * cfg.adaptive_dt.reduction_factor;
+          dt_new = max(dt_new, dt_min);  % Don't go below minimum
+
+          fprintf('\n*** ADAPTIVE TIME STEP REDUCTION ***\n');
+          fprintf('Step: %d, %s\n', j, violation_type);
+          fprintf('Reducing time step: %.3e -> %.3e (factor: %.2f)\n', dt, dt_new, dt_new / dt);
+          fprintf('Reductions so far: %d/%d\n', dt_reductions + 1, cfg.adaptive_dt.max_reductions);
+
+          dt = dt_new;
+          dt_reductions = dt_reductions + 1;
+
+          % Recompute this time step with new dt
+          % Need to redo the fractional step with smaller time step
+          try
+            if j < 3
+              W(:, j + 1) = W(:, j);  % Copy previous solution for startup
+            else
+              [W(:, j + 1), p0] = NS_2d_fractional_step_PHS(dt, nu, W(:, j - 1), W(:, j), ...
+                                                            Dy, Dx, L_inv_s, L_u_inv, L_v_inv, ...
+                                                            L0, L_B, L_B_obs, L_W, L_B_y, ...
+                                                            length(boundary_s), D0_12_x, D0_12_y, ...
+                                                            D0_21_x, D0_21_y, Dy_b, Dy_b_1, ...
+                                                            D0_21_x_obs, D0_21_y_obs, p0, W(:, 1), cfg);
+            end
+
+            % Check for NaNs and near-zero collapse in recomputed solution - STOP IMMEDIATELY if found
+            if cfg.adaptive_dt.nan_check_enable
+              p_for_check = [];
+              if exist('p0', 'var') && ~isempty(p0)
+                p_for_check = p0;
+              end
+
+              [is_valid, failure_type, failure_details] = check_solution_validity(W(:, j + 1), p_for_check, 1e-12);
+
+              if ~is_valid
+                fprintf('\n🚨 FATAL ERROR: %s after time step reduction!\n', failure_type);
+                fprintf('Step %d: Time step was reduced from %.3e to %.3e but solution is still corrupted.\n', ...
+                        j, dt / cfg.adaptive_dt.reduction_factor, dt);
+                fprintf('This indicates the solution cannot be recovered by time step reduction alone.\n');
+
+                % Save debug information
+                if cfg.logging.snapshot_on_nan
+                  fprintf('Saving debug snapshot for analysis...\n');
+                  stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p0, dt, Dx, Dy, D0_12_x, D0_12_y, G);
+                end
+
+                % Provide detailed diagnostic information
+                fprintf('\nDetailed diagnostic information:\n');
+                fprintf('  Velocity nodes: %d\n', failure_details.velocity_nodes);
+                if failure_details.velocity_nan_count > 0
+                  fprintf('  Velocity NaN/Inf: %d (%.1f%%)\n', failure_details.velocity_nan_count, ...
+                          100 * failure_details.velocity_nan_count / failure_details.velocity_nodes);
+                end
+                if failure_details.velocity_zero_count > 0
+                  fprintf('  Velocity near-zero: %d (%.1f%%) [tolerance: %.0e]\n', ...
+                          failure_details.velocity_zero_count, ...
+                          100 * failure_details.velocity_zero_count / failure_details.velocity_nodes, ...
+                          failure_details.tolerance);
+                end
+                fprintf('  Velocity field: max=%.3e, mean=%.3e\n', failure_details.velocity_max, failure_details.velocity_mean);
+
+                if ~isempty(p_for_check)
+                  fprintf('  Pressure nodes: %d\n', failure_details.pressure_nodes);
+                  if isfield(failure_details, 'pressure_nan_count') && failure_details.pressure_nan_count > 0
+                    fprintf('  Pressure NaN/Inf: %d (%.1f%%)\n', failure_details.pressure_nan_count, ...
+                            100 * failure_details.pressure_nan_count / failure_details.pressure_nodes);
+                  end
+                  fprintf('  Pressure field: max=%.3e, mean=%.3e\n', failure_details.pressure_max, failure_details.pressure_mean);
+                end
+
+                fprintf('  Current time: %.6f\n', current_time);
+                fprintf('  Time step reductions attempted: %d\n', dt_reductions);
+                fprintf('  Final time step: %.3e\n', dt);
+
+                % Stop simulation immediately - do not attempt further reductions
+                error('SIMULATION TERMINATED: %s at step %d. Solution is corrupted and cannot be recovered by time step reduction.', failure_type, j);
+              end
+            end
+
+            % Check CFL again with new time step (only if solution is valid)
+            cfl_conv_new = stability_diagnostics('compute_max_cfl', W(:, j + 1), dt, h_local);
+            cfl_visc_new = stability_diagnostics('compute_max_cfl_viscous', dt, nu, h_local);
+            fprintf('New CFL after reduction: conv=%.3f, visc=%.3f\n', cfl_conv_new, cfl_visc_new);
+
+          catch ME
+            fprintf('Error with reduced time step: %s\n', ME.message);
+            if cfg.logging.snapshot_on_nan
+              stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p0, dt, Dx, Dy, D0_12_x, D0_12_y, G);
+            end
+            rethrow(ME);
+          end
+
+        else
+          % Cannot reduce time step further - stop simulation
+          fprintf('\n*** SIMULATION STOPPED: CFL CONDITION VIOLATED ***\n');
+          fprintf('Step: %d, %s\n', j, violation_type);
+          fprintf('Convective CFL: %.3f, Viscous CFL: %.3f\n', cfl_conv_max, cfl_visc_max);
+          if dt <= dt_min
+            fprintf('Time step at minimum limit: dt = %.3e (%.1f%% of original)\n', dt, 100 * dt / dt_original);
+          end
+          if dt_reductions >= cfg.adaptive_dt.max_reductions
+            fprintf('Maximum reductions reached: %d/%d\n', dt_reductions, cfg.adaptive_dt.max_reductions);
+          end
+          fprintf('Final recommendation: Reduce mesh size or increase viscosity\n');
+          break
+        end
+      end  % End of if cfl_violation
+
+    elseif ~cfg.adaptive_dt.enable && ((isfinite(cfl_conv_max) && cfl_conv_max > cfg.logging.cfl_stop_threshold) || ...
+                                       (isfinite(cfl_visc_max) && cfl_visc_max > 0.5))
+      % Original stopping behavior when adaptive time step is disabled
+      fprintf('\n*** SIMULATION STOPPED: CFL CONDITION VIOLATED ***\n');
+      fprintf('Step: %d, Convective CFL: %.3f, Viscous CFL: %.3f\n', j, cfl_conv_max, cfl_visc_max);
+      if cfl_conv_max > cfg.logging.cfl_stop_threshold
+        fprintf('Convective CFL %.3f > %.3f (threshold)\n', cfl_conv_max, cfg.logging.cfl_stop_threshold);
+      end
+      if cfl_visc_max > 0.5
+        fprintf('Viscous CFL %.3f > 0.5 (standard limit)\n', cfl_visc_max);
+      end
+      fprintf('Recommendation: Reduce time step or enable adaptive time step\n');
+      break
+    end
+  end
+
+  % Advance simulation time (using current dt, which may have been adapted)
+  current_time = current_time + dt;
 end
 
 % Extract final velocity field for potential continuation
-W0 = W(:, end);
+W0 = W(:, j);  % Use last computed step, not end of allocated array
+
+% Report simulation completion
+fprintf('\n=== SIMULATION COMPLETED ===\n');
+if cfg.simulation.use_end_time
+  fprintf('Time-based simulation: reached time %.3f (target: %.3f)\n', current_time, target_end_time);
+  fprintf('Completed %d time steps with final dt=%.3e\n', j, dt);
+  if dt ~= dt_original
+    fprintf('Time step adapted from %.3e to %.3e (%d reductions)\n', dt_original, dt, dt_reductions);
+  end
+else
+  fprintf('Step-based simulation: completed %d/%d steps\n', j, Nt);
+  fprintf('Final simulation time: %.3f (dt=%.3e)\n', current_time, dt);
+  if dt ~= dt_original
+    fprintf('Time step adapted from %.3e to %.3e (%d reductions)\n', dt_original, dt, dt_reductions);
+  end
+end
+fprintf('=============================\n\n');
+
+%% Final solution validation before declaring success
+fprintf('=== FINAL SOLUTION VALIDATION ===\n');
+
+% CRITICAL: Check velocity field immediately before validation to catch corruption
+n_nodes = length(xy1);
+U_final = W(1:n_nodes, j);           % Final u-velocity
+V_final = W(n_nodes + 1:end, j);     % Final v-velocity
+u_max_final = max(abs(U_final));
+v_max_final = max(abs(V_final));
+vel_magnitude_max_final = max(sqrt(U_final.^2 + V_final.^2));
+
+fprintf('Pre-validation velocity check:\n');
+fprintf('  u_max=%.3e, v_max=%.3e, |V|_max=%.3e\n', u_max_final, v_max_final, vel_magnitude_max_final);
+
+% IMMEDIATE CHECK: If velocities are zero here, stop before formal validation
+if u_max_final == 0 && v_max_final == 0
+  error(['SIMULATION FAILED: Complete velocity field collapse detected before final validation at step %d.\n' ...
+         'All U and V components are exactly zero. This indicates the solution was corrupted after the last time step.'], j);
+elseif vel_magnitude_max_final == 0
+  error(['SIMULATION FAILED: Velocity magnitude collapse detected before final validation at step %d.\n' ...
+         'All |V| components are exactly zero. This indicates the solution was corrupted after the last time step.'], j);
+elseif u_max_final < 1e-15 && v_max_final < 1e-15
+  error(['SIMULATION FAILED: Near-complete velocity collapse detected before final validation at step %d.\n' ...
+         'All velocity components are below machine precision (< 1e-15). This indicates the solution was corrupted ' ...
+         'after the last time step.'], j);
+end
+
+% Use comprehensive validation for both velocity and pressure
+p_for_check = [];
+if exist('p0', 'var') && ~isempty(p0)
+  p_for_check = p0;
+end
+
+% Use W(:, j) since j was incremented but the final step was not computed
+[is_valid, failure_type, failure_details] = check_solution_validity(W(:, j), p_for_check, 1e-12);
+
+if ~is_valid
+  fprintf('🚨 CRITICAL: %s in final solution!\n', failure_type);
+  fprintf('The simulation appeared to complete but the solution is corrupted.\n');
+
+  % Detailed failure analysis
+  fprintf('\nDetailed final solution analysis:\n');
+  fprintf('  Velocity nodes: %d\n', failure_details.velocity_nodes);
+  if failure_details.velocity_nan_count > 0
+    fprintf('  Velocity NaN/Inf: %d (%.1f%%)\n', failure_details.velocity_nan_count, ...
+            100 * failure_details.velocity_nan_count / failure_details.velocity_nodes);
+  end
+  if failure_details.velocity_zero_count > 0
+    fprintf('  Velocity near-zero: %d (%.1f%%) [tolerance: %.0e]\n', ...
+            failure_details.velocity_zero_count, ...
+            100 * failure_details.velocity_zero_count / failure_details.velocity_nodes, ...
+            failure_details.tolerance);
+  end
+  fprintf('  Velocity field: max=%.3e, mean=%.3e\n', failure_details.velocity_max, failure_details.velocity_mean);
+
+  if ~isempty(p_for_check)
+    fprintf('  Pressure nodes: %d\n', failure_details.pressure_nodes);
+    if isfield(failure_details, 'pressure_nan_count') && failure_details.pressure_nan_count > 0
+      fprintf('  Pressure NaN/Inf: %d (%.1f%%)\n', failure_details.pressure_nan_count, ...
+              100 * failure_details.pressure_nan_count / failure_details.pressure_nodes);
+    end
+    fprintf('  Pressure field: max=%.3e, mean=%.3e\n', failure_details.pressure_max, failure_details.pressure_mean);
+  end
+
+  % Save debug information
+  if cfg.logging.snapshot_on_nan
+    fprintf('Saving debug snapshot for analysis...\n');
+    stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p0, dt, Dx, Dy, D0_12_x, D0_12_y, G);
+  end
+
+  error('SIMULATION FAILED: %s at step %d. Solution is corrupted.', failure_type, j);
+else
+  fprintf('✅ Final solution validation: PASSED\n');
+  fprintf('   Velocity nodes: %d (all valid)\n', failure_details.velocity_nodes);
+  fprintf('   Velocity field: max=%.3e, mean=%.3e\n', failure_details.velocity_max, failure_details.velocity_mean);
+  if ~isempty(p_for_check)
+    fprintf('   Pressure nodes: %d (all valid)\n', failure_details.pressure_nodes);
+    fprintf('   Pressure field: max=%.3e, mean=%.3e\n', failure_details.pressure_max, failure_details.pressure_mean);
+  end
+end
+
+fprintf('=====================================\n\n');
 
 %% 11) Visualization of final results
-visualize_final(cfg, doPlot, xy1, W, Nt, x_min, x_max, y_min, y_max, Dx, Dy);
+visualize_final(cfg, doPlot, xy1, W0, Nt, x_min, x_max, y_min, y_max, Dx, Dy);

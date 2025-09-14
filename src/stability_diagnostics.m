@@ -10,6 +10,10 @@ function varargout = stability_diagnostics(func_name, varargin)
   %   stability_diagnostics('analyze_instability_cause', j, W, p0, bad_idx, loc_str, pt, dt, Dx, Dy, D0_12_x, D0_12_y, xy1, h_min, h_med, cfg)
   %   [loc_str, pt] = stability_diagnostics('classify_node_idx', idx, L_W, boundary_y, boundary_out, boundary_in, boundary_obs, xy1)
   %   stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p, dt_val, Dx, Dy, D0_12_x, D0_12_y, G)
+  %   stability_diagnostics('check_cfl', j, Wcur, dt, h_local, xy1, cfg)
+  %   cfl_max = stability_diagnostics('compute_max_cfl', Wcur, dt, h_local)
+  %   cfl_viscous_max = stability_diagnostics('compute_max_cfl_viscous', dt, nu, h_local)
+  %   stability_diagnostics('check_cfl_combined', j, Wcur, dt, nu, h_local, xy1, cfg)
 
   switch func_name
     case 'log_step_stats'
@@ -20,6 +24,14 @@ function varargout = stability_diagnostics(func_name, varargin)
       [varargout{1}, varargout{2}] = classify_node_idx(varargin{:});
     case 'save_debug_snapshot'
       save_debug_snapshot(varargin{:});
+    case 'check_cfl'
+      check_cfl(varargin{:});
+    case 'compute_max_cfl'
+      varargout{1} = compute_max_cfl(varargin{:});
+    case 'compute_max_cfl_viscous'
+      varargout{1} = compute_max_cfl_viscous(varargin{:});
+    case 'check_cfl_combined'
+      check_cfl_combined(varargin{:});
     otherwise
       error('Unknown function: %s', func_name);
   end
@@ -373,6 +385,24 @@ function [loc_str, pt] = classify_node_idx(idx, L_W, boundary_y, boundary_out, b
   N_out = size(boundary_out, 1);
   N_inlet = size(boundary_in, 1);
 
+  % Check if index is valid for velocity grid
+  n_velocity_nodes = size(xy1, 1);
+
+  if idx > n_velocity_nodes
+    % Index is outside velocity grid (likely pressure node)
+    loc_str = sprintf('pressure_node_%d', idx - n_velocity_nodes);
+    pt = [NaN, NaN];  % No coordinates available for pressure nodes
+    return
+  end
+
+  if idx <= 0
+    % Invalid negative index
+    loc_str = 'invalid_index';
+    pt = [NaN, NaN];
+    return
+  end
+
+  % Classify velocity node location
   if idx <= L_W
     loc_str = 'interior';
   else
@@ -387,6 +417,7 @@ function [loc_str, pt] = classify_node_idx(idx, L_W, boundary_y, boundary_out, b
       loc_str = 'obstacle';
     end
   end
+
   pt = xy1(idx, :);
 end
 
@@ -412,5 +443,138 @@ function save_debug_snapshot(cfg, j, xy1, W, p, dt_val, Dx, Dy, D0_12_x, D0_12_y
     fprintf('[snapshot] saved %s\n', fname);
   catch ME
     warning('%s', ['snapshot failed: ' ME.message]);
+  end
+end
+
+function check_cfl(j, Wcur, dt, h_local, xy1, cfg)
+  %CHECK_CFL Per-node CFL diagnostics using local spacings
+  %
+  % INPUTS:
+  %   j        - Current time step index
+  %   Wcur     - Current velocity vector [U; V] on V-grid [2*N x 1]
+  %   dt       - Time step size
+  %   h_local  - Per-node spacing on V-grid [N x 1] (use interior d2, boundary = h_min)
+  %   xy1      - V-grid coordinates [N x 2]
+  %   cfg      - Configuration struct
+  %
+  % OUTPUTS: (none) Prints a concise report and warnings based on thresholds
+
+  N = length(h_local);
+  U = Wcur(1:N);
+  V = Wcur(N + 1:end);
+
+  speed = sqrt(max(U.^2 + V.^2, 0));
+  cfl = speed .* (dt ./ max(h_local, eps));
+
+  % Robust stats
+  [cfl_max_val, cfl_max_idx] = max(cfl);
+  pt = xy1(cfl_max_idx, :);
+
+  prc = cfg.logging.cfl_percentiles;
+  prc = prc(:)';  % row
+  prc = prc(isfinite(prc) & prc >= 0 & prc <= 100);
+  prc = unique(prc);
+  cfl_prc_vals = [];
+  if ~isempty(prc)
+    % percentile computation without toolbox
+    cfl_sorted = sort(cfl);
+    k = max(1, min(length(cfl_sorted), round((prc / 100) * length(cfl_sorted))));
+    cfl_prc_vals = cfl_sorted(k);
+  end
+
+  % Print concise line
+  if isempty(cfl_prc_vals)
+    fprintf('[cfl  %5d] max=%.3g @[(%.3g,%.3g)]\n', j, cfl_max_val, pt(1), pt(2));
+  else
+    % Build P50/P90/P99 style tag
+    tag = sprintf('P%d=%.3g ', [reshape(prc, 1, []); reshape(cfl_prc_vals, 1, [])]);
+    tag = strtrim(tag);
+    fprintf('[cfl  %5d] max=%.3g @[(%.3g,%.3g)] %s\n', j, cfl_max_val, pt(1), pt(2), tag);
+  end
+
+  % Threshold-based warnings (reuse existing global thresholds)
+  if cfg.logging.cfl_monitoring
+    if isfinite(cfl_max_val) && cfl_max_val > cfg.logging.cfl_critical_threshold
+      fprintf('  [CRITICAL] Local CFL=%.3g > %.3g (reduce dt)\n', cfl_max_val, cfg.logging.cfl_critical_threshold);
+    elseif isfinite(cfl_max_val) && cfl_max_val > cfg.logging.cfl_warning_threshold
+      fprintf('  [WARNING] Local CFL=%.3g > %.3g (approaching limit)\n', cfl_max_val, cfg.logging.cfl_warning_threshold);
+    end
+  end
+end
+
+function cfl_max = compute_max_cfl(Wcur, dt, h_local)
+  %COMPUTE_MAX_CFL Compute maximum CFL number across all nodes
+  %
+  % INPUTS:
+  %   Wcur     - Current velocity vector [U; V] on V-grid [2*N x 1]
+  %   dt       - Time step size
+  %   h_local  - Per-node spacing on V-grid [N x 1]
+  %
+  % OUTPUTS:
+  %   cfl_max  - Maximum CFL number across all nodes
+
+  N = length(h_local);
+  U = Wcur(1:N);
+  V = Wcur(N + 1:end);
+
+  speed = sqrt(max(U.^2 + V.^2, 0));
+  cfl = speed .* (dt ./ max(h_local, eps));
+  cfl_max = max(cfl);
+end
+
+function cfl_viscous_max = compute_max_cfl_viscous(dt, nu, h_local)
+  %COMPUTE_MAX_CFL_VISCOUS Compute maximum viscous CFL number across all nodes
+  %
+  % INPUTS:
+  %   dt       - Time step size
+  %   nu       - Kinematic viscosity
+  %   h_local  - Per-node spacing on V-grid [N x 1]
+  %
+  % OUTPUTS:
+  %   cfl_viscous_max - Maximum viscous CFL number (nu*dt/h^2)
+
+  cfl_viscous = nu * dt ./ max(h_local.^2, eps);
+  cfl_viscous_max = max(cfl_viscous);
+end
+
+function check_cfl_combined(j, Wcur, dt, nu, h_local, xy1, cfg)
+  %CHECK_CFL_COMBINED Combined convective and viscous CFL diagnostics
+  %
+  % INPUTS:
+  %   j        - Current time step index
+  %   Wcur     - Current velocity vector [U; V] on V-grid [2*N x 1]
+  %   dt       - Time step size
+  %   nu       - Kinematic viscosity
+  %   h_local  - Per-node spacing on V-grid [N x 1]
+  %   xy1      - V-grid coordinates [N x 2]
+  %   cfg      - Configuration struct
+
+  N = length(h_local);
+  U = Wcur(1:N);
+  V = Wcur(N + 1:end);
+
+  % Convective CFL
+  speed = sqrt(max(U.^2 + V.^2, 0));
+  cfl_conv = speed .* (dt ./ max(h_local, eps));
+  [cfl_conv_max, conv_idx] = max(cfl_conv);
+  conv_pt = xy1(conv_idx, :);
+
+  % Viscous CFL
+  cfl_visc = nu * dt ./ max(h_local.^2, eps);
+  [cfl_visc_max, visc_idx] = max(cfl_visc);
+  visc_pt = xy1(visc_idx, :);
+
+  % Combined reporting
+  fprintf('[cfl  %5d] conv=%.3g @[(%.3g,%.3g)] visc=%.3g @[(%.3g,%.3g)]\n', ...
+          j, cfl_conv_max, conv_pt(1), conv_pt(2), cfl_visc_max, visc_pt(1), visc_pt(2));
+
+  % Warnings based on thresholds
+  if cfg.logging.cfl_monitoring
+    if isfinite(cfl_conv_max) && cfl_conv_max > cfg.logging.cfl_warning_threshold
+      fprintf('  [WARNING] Convective CFL=%.3g > %.3g\n', cfl_conv_max, cfg.logging.cfl_warning_threshold);
+    end
+    if isfinite(cfl_visc_max) && cfl_visc_max > 0.5  % Standard viscous CFL limit
+      fprintf('  [WARNING] Viscous CFL=%.3g > 0.5\n', cfl_visc_max);
+    end
   end
 end
