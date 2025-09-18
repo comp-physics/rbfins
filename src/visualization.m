@@ -16,19 +16,22 @@ function varargout = visualization(action, varargin)
   %
   % This consolidates the functionality from:
   %   - visualize_final.m
-  %   - visualize_live_heatmap.m  
+  %   - visualize_live_heatmap.m
   %   - visualization_utils.m
+
+  % Initialize output arguments (fixes unset return value warning)
+  varargout = {};
 
   switch lower(action)
     case 'final'
       visualize_final_results(varargin{:});
-      
+
     case 'live_heatmap'
       visualize_live_heatmap(varargin{:});
-      
+
     case 'apply_axes'
       apply_xy_axes(varargin{:});
-      
+
     otherwise
       error('Unknown visualization action: %s. Valid actions: final, live_heatmap, apply_axes', action);
   end
@@ -236,16 +239,16 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
   nx = cfg.visualization.heatmap_nx;
   Lx = x_max - x_min;
   Ly = y_max - y_min;
-  
+
   % Safety check for domain bounds
   if Lx <= 0 || Ly <= 0
     warning('Invalid domain bounds for heatmap visualization');
     return
   end
-  
+
   % Calculate ny to maintain square-ish pixels
   ny = max(1, round(nx * (Ly / Lx)));
-  
+
   % Create regular grid
   x_grid = linspace(x_min, x_max, nx);
   y_grid = linspace(y_min, y_max, ny);
@@ -254,32 +257,32 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
   % Interpolate velocity magnitude to regular grid
   try
     % Use scattered interpolant for smooth interpolation
-    F = scatteredInterpolant(xy1(:,1), xy1(:,2), vel_mag, 'linear', 'nearest');
+    F = scatteredInterpolant(xy1(:, 1), xy1(:, 2), vel_mag, 'linear', 'nearest');
     H = F(X_grid, Y_grid);
-    
+
     % Handle any NaN values that might occur at boundaries
     if any(isnan(H(:)))
       % Fill NaNs with nearest neighbor interpolation
-      F_nearest = scatteredInterpolant(xy1(:,1), xy1(:,2), vel_mag, 'nearest', 'nearest');
+      F_nearest = scatteredInterpolant(xy1(:, 1), xy1(:, 2), vel_mag, 'nearest', 'nearest');
       nan_mask = isnan(H);
       H(nan_mask) = F_nearest(X_grid(nan_mask), Y_grid(nan_mask));
     end
-    
+
   catch ME
     % Fallback to griddata if scatteredInterpolant fails
-    warning('scatteredInterpolant failed, using griddata: %s', ME.message);
+    warning('VISUALIZATION:ScatteredInterpolantFailed', 'scatteredInterpolant failed, using griddata: %s', ME.message);
     try
-      H = griddata(xy1(:,1), xy1(:,2), vel_mag, X_grid, Y_grid, 'linear');
-      
+      H = griddata(xy1(:, 1), xy1(:, 2), vel_mag, X_grid, Y_grid, 'linear');
+
       % Fill NaNs with nearest neighbor
       if any(isnan(H(:)))
-        H_nearest = griddata(xy1(:,1), xy1(:,2), vel_mag, X_grid, Y_grid, 'nearest');
+        H_nearest = griddata(xy1(:, 1), xy1(:, 2), vel_mag, X_grid, Y_grid, 'nearest');
         nan_mask = isnan(H);
         H(nan_mask) = H_nearest(nan_mask);
       end
     catch ME2
-      warning('Interpolation failed: %s', ME2.message);
-      return;
+      warning('VISUALIZATION:InterpolationFailed', 'Interpolation failed: %s', ME2.message);
+      return
     end
   end
 
@@ -302,31 +305,31 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
     % Create new figure
     fig = figure('Name', 'Velocity Magnitude Heatmap', 'Tag', 'MaxVelocityHeatmap');
     ax = axes('Parent', fig);
-    
+
     % Set up colormap and image
     colormap(ax, jet);
     imagesc(ax, x_grid, y_grid, H);
     set(ax, 'YDir', 'normal');
-    
+
     % Apply consistent axis configuration
     apply_xy_axes(cfg, ax, x_min, x_max, y_min, y_max);
-    
+
     % Add labels and colorbar
     colorbar(ax);
     title(ax, sprintf('Velocity Magnitude |V| — step %d', step_idx));
     xlabel(ax, 'x');
     ylabel(ax, 'y');
-    
+
     % Set color limits and grid
     clim(ax, [0, cmax]);
     grid(ax, 'on');
     grid(ax, 'minor');
-    
+
   else
     % Update existing figure
     ax = fig.CurrentAxes;
     im = findobj(ax, 'Type', 'image');
-    
+
     if isempty(im)
       % No image exists, create one
       imagesc(ax, x_grid, y_grid, H);
@@ -335,7 +338,7 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
       % Update existing image
       set(im, 'XData', x_grid, 'YData', y_grid, 'CData', H);
     end
-    
+
     % Update title and axis configuration
     title(ax, sprintf('Velocity Magnitude |V| — step %d', step_idx));
     apply_xy_axes(cfg, ax, x_min, x_max, y_min, y_max);
