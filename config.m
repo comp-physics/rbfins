@@ -152,21 +152,25 @@ function config = config(geometry_type)
 
   %% Tracers (Lagrangian point particles advected by the flow)
   config.tracers.enable = true;                 % Enable tracer particles
-  config.tracers.num_particles = 30;          % Number of tracers (normal runs)
+  config.tracers.num_particles = 600;          % Number of tracers (normal runs)
   config.tracers.num_particles_ci = 30;        % Fewer tracers for CI/tests
-  config.tracers.k_neighbors = 20;              % IDW neighbors for velocity interpolation
+  config.tracers.k_neighbors = 10;              % IDW neighbors for velocity interpolation
   config.tracers.idw_power = 2;                 % IDW power (2 = standard)
   config.tracers.obstacle_margin = 3 * config.mesh.boundary_eps; % Seed clearance from obstacles
   config.tracers.wall_margin = 3 * config.mesh.boundary_eps;     % Seed clearance from walls/domain
   config.tracers.max_seed_tries = 20;           % Try this many batches before stopping early
   config.tracers.integrator = 'heun';           % 'heun' for trapezoidal method
-  config.tracers.pushback_on_obstacle = true;   % Prevent crossing into obstacle during advection
+  config.tracers.pushback_on_obstacle = false;   % Prevent crossing into obstacle during advection
   config.tracers.max_pushback_iters = 5;        % Limit for step shrinking when crossing obstacle
+  
+  % Tracer interpolation performance optimization
+  config.tracers.interp_method = 'tri_bary';    % 'tri_bary' (fastest), 'scattered' (fast), or 'idw' (original)
+  config.tracers.knn_refresh_interval = 10;     % Steps between full KNN rebuild (IDW mode)
 
   % Live visualization (disabled in CI/tests)
   config.visualization.live_enable = true;               % Show live heatmap during simulation
-  config.visualization.live_frequency = 10;              % Update every N steps
-  config.visualization.heatmap_nx = 200;                 % Heatmap grid resolution in x
+  config.visualization.live_frequency = 50;              % Update every N steps
+  config.visualization.heatmap_nx = 100;                 % Heatmap grid resolution in x
   % ny is inferred from domain aspect ratio to keep pixels square-ish
 
   %% Logging and Debug Parameters
