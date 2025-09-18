@@ -347,7 +347,7 @@ if strcmpi(cfg.tracers.dynamics, 'stokes') && ~isempty(tracers)
 else
   tracer_vel = [];
   if ~isempty(tracers)
-    fprintf('Initialized %d massless tracers\n', size(tracers, 1));
+    fprintf('Initialized %d tracer particles\n', size(tracers, 1));
   end
 end
 
@@ -435,7 +435,7 @@ while true
       % Stokes particle dynamics with velocity evolution
       [tracers, tracer_vel] = advect_tracers(tracers, tracer_vel, dt, xy1, W_prev, W_now, cfg, G.fd_obs, domain_struct);
     else
-      % Massless tracer dynamics (original behavior)
+      % Tracer particle dynamics (original behavior)
       tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, G.fd_obs, domain_struct);
     end
   end

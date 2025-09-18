@@ -19,7 +19,7 @@ classdef TestTracers < matlab.unittest.TestCase
     function goldenFile = getGoldenFilePath()
       % Get the path to the golden reference file for tracers
       goldenFile = fullfile(fileparts(mfilename('fullpath')), 'golden', ...
-                            'tracers_cylinder_Re100_Nt10_dt0.01_seed42.mat');
+                            'cylinder_tracer_Re100_Nt20_dt0.01_seed42.mat');
     end
 
   end
@@ -183,14 +183,19 @@ classdef TestTracers < matlab.unittest.TestCase
 
       % Load golden reference
       golden = load(goldenFile);
+      
+      % Verify golden file structure
+      tc.verifyTrue(isfield(golden, 'gold'), 'Golden file should contain gold structure');
+      gold = golden.gold;
 
       % Run simulation with same parameters as golden file
       cfg = config('cylinder');
       cfg.tracers.enable = true;
-      cfg.tracers.num_particles_ci = 30;  % Match golden file (30 tracers)
+      cfg.tracers.dynamics = 'tracer';     % Explicitly set tracer mode
+      cfg.tracers.num_particles_ci = 30;   % Match golden file (30 tracers)
       cfg.tracers.interp_method = 'tri_bary';
       cfg.tracers.periodic = true;
-      cfg.simulation.num_time_steps_ci = 10;
+      cfg.simulation.num_time_steps_ci = 20; % Match golden file (20 steps)
 
       simulate;
 
@@ -201,11 +206,11 @@ classdef TestTracers < matlab.unittest.TestCase
       end
 
       % Compare final tracer positions
-      tc.verifySize(tracers, size(golden.tracers_final), ...
+      tc.verifySize(tracers, size(gold.tracers_final), ...
                     'Tracer array should have same size as golden reference');
 
       % Compare positions with tolerance
-      diff = abs(tracers - golden.tracers_final);
+      diff = abs(tracers - gold.tracers_final);
       max_diff = max(diff(:));
 
       tc.verifyLessThanOrEqual(max_diff, tc.XY_TOL, ...

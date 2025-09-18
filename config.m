@@ -152,8 +152,19 @@ function config = config(geometry_type)
 
   %% Tracers (Lagrangian point particles advected by the flow)
   config.tracers.enable = true;                 % Enable tracer particles
-  config.tracers.num_particles = 4000;          % Number of tracers (normal runs)
+  config.tracers.num_particles = 100;          % Number of tracers (normal runs)
   config.tracers.num_particles_ci = 30;        % Fewer tracers for CI/tests
+
+  % Particle dynamics (one-way Stokes drag coupling)
+  config.tracers.dynamics = 'tracer';           % 'tracer' (default, massless tracers) or 'stokes'
+  config.tracers.rho_f = 1.0;                   % Fluid density (dimensionless)
+  config.tracers.rho_p = 1000.0;                % Particle density (dimensionless)
+  config.tracers.diameter = 1e-3;               % Particle diameter (dimensionless)
+  config.tracers.gravity_enable = false;         % Enable gravitational/buoyancy force
+  config.tracers.g = [0, -1];                   % Gravitational acceleration vector (dimensionless)
+  config.tracers.vel_init = 'fluid';            % Initial particle velocity: 'fluid' or 'zero'
+
+  % Particle parameters
   config.tracers.k_neighbors = 10;              % IDW neighbors for velocity interpolation
   config.tracers.idw_power = 2;                 % IDW power (2 = standard)
   config.tracers.obstacle_margin = 3 * config.mesh.boundary_eps; % Seed clearance from obstacles
@@ -162,20 +173,9 @@ function config = config(geometry_type)
   config.tracers.integrator = 'heun';           % 'heun' for trapezoidal method
   config.tracers.pushback_on_obstacle = true;   % Prevent crossing into obstacle during advection
   config.tracers.max_pushback_iters = 5;        % Limit for step shrinking when crossing obstacle
-
-  % Tracer interpolation performance optimization
   config.tracers.interp_method = 'tri_bary';    % 'tri_bary' (fastest), 'scattered' (fast), or 'idw' (original)
   config.tracers.knn_refresh_interval = 10;     % Steps between full KNN rebuild (IDW mode)
   config.tracers.periodic = true;               % Periodic wrap on domain boundaries
-
-  % Particle dynamics (one-way Stokes drag coupling)
-  config.tracers.dynamics = 'massless';         % 'massless' (default, current behavior) or 'stokes'
-  config.tracers.rho_f = 1.0;                   % Fluid density (dimensionless)
-  config.tracers.rho_p = 1000.0;                % Particle density (dimensionless)
-  config.tracers.diameter = 1e-3;               % Particle diameter (dimensionless)
-  config.tracers.gravity_enable = false;        % Enable gravitational/buoyancy force
-  config.tracers.g = [0, 0];                    % Gravitational acceleration vector (dimensionless)
-  config.tracers.vel_init = 'fluid';            % Initial particle velocity: 'fluid' or 'zero'
 
   % Live visualization (disabled in CI/tests)
   config.visualization.live_enable = true;               % Show live heatmap during simulation

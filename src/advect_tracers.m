@@ -3,10 +3,10 @@ function [tracers, tracer_vel] = advect_tracers(tracers, varargin)
   %
   % This function advances tracer particles using Heun's method (explicit trapezoidal)
   % which is second-order accurate and uses the fluid velocity at both the beginning
-  % and end of the time step. Supports both massless tracers (follow fluid exactly)
+  % and end of the time step. Supports both tracer particles (follow fluid exactly)
   % and Stokes particles (one-way coupling with drag and optional gravity).
   %
-  % USAGE (massless tracers - original behavior):
+  % USAGE (tracer particles - original behavior):
   %   tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
   %
   % USAGE (Stokes particles - new physics):
@@ -28,19 +28,19 @@ function [tracers, tracer_vel] = advect_tracers(tracers, varargin)
   %   tracer_vel - [N x 2] particle velocities at t^{n+1} (Stokes mode only)
   %
   % ALGORITHM:
-  %   Massless: x^{n+1} = x^n + 0.5*dt*(u^n + u^{n+1})
-  %             where u^n = u(x^n, t^n) and u^{n+1} = u(x^n + dt*u^n, t^{n+1})
-  %   Stokes:   dX/dt = V, dV/dt = (u(X,t) - V)/tau_p + (1 - rho_f/rho_p)*g
-  %             Integrated with Heun's method using same velocity interpolation
+  %   Tracer: x^{n+1} = x^n + 0.5*dt*(u^n + u^{n+1})
+  %           where u^n = u(x^n, t^n) and u^{n+1} = u(x^n + dt*u^n, t^{n+1})
+  %   Stokes: dX/dt = V, dV/dt = (u(X,t) - V)/tau_p + (1 - rho_f/rho_p)*g
+  %           Integrated with Heun's method using same velocity interpolation
 
   if isempty(tracers)
     tracer_vel = [];
     return
   end
 
-  % Parse input arguments to determine mode (massless vs Stokes)
+  % Parse input arguments to determine mode (tracer vs Stokes)
   if nargin == 8
-    % Massless mode: advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
+    % Tracer mode: advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
     [dt, xy1, W_prev, W_now, cfg, fd_obs, domain] = deal(varargin{:});
     is_stokes = false;
     tracer_vel = [];
@@ -49,7 +49,7 @@ function [tracers, tracer_vel] = advect_tracers(tracers, varargin)
     [tracer_vel, dt, xy1, W_prev, W_now, cfg, fd_obs, domain] = deal(varargin{:});
     is_stokes = true;
   else
-    error('Invalid number of arguments. Use 8 for massless mode or 9 for Stokes mode.');
+    error('Invalid number of arguments. Use 8 for tracer mode or 9 for Stokes mode.');
   end
 
   % Validate Stokes mode configuration
@@ -267,7 +267,7 @@ function [tracers, tracer_vel] = advect_tracers(tracers, varargin)
     Pnew = Pn + 0.5 * dt * (Vn + Vnew);        % Final position using average velocity
 
   else
-    % Massless tracer dynamics (original behavior): follow fluid exactly
+    % Tracer particle dynamics (original behavior): follow fluid exactly
     Pn = tracers;                               % x^n (current positions)
     Vn = interp_vel(Pn, U_prev, V_prev);       % u(x^n, t^n)
 
