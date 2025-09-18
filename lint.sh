@@ -14,7 +14,6 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 echo -e "${BLUE}[LINT] MATLAB Code Analyzer${NC}"
-echo "=========================="
 
 # Function to run MATLAB linting
 run_matlab_lint() {
@@ -42,9 +41,5 @@ else
     echo ""
     echo -e "${RED}[FAILED] MATLAB Code Analyzer found issues!${NC}"
     echo -e "${YELLOW}Please fix the issues above before committing.${NC}"
-    echo ""
-    echo -e "${BLUE}Additional checks:${NC}"
-    echo -e "  * For style issues: ${YELLOW}./format.sh${NC} (check/fix formatting)"
-    echo -e "  * For auto-fixes: ${YELLOW}./fix.sh${NC} (attempt automatic fixes)"
     exit 1
 fi

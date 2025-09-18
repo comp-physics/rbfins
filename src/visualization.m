@@ -396,7 +396,7 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
     if ~isempty(tracer_scatter)
       delete(tracer_scatter);
     end
-    
+
     % Add current tracer positions if enabled
     if ~isempty(tracers) && cfg.tracers.enable
       hold(ax, 'on');

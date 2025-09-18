@@ -76,7 +76,7 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
         % Micro-optimized: separate interpolants per time level to reduce value updates
         % Determine which time level we're interpolating (prev or now)
         is_prev_time = isequal(U, U_prev) && isequal(V, V_prev);
-        
+
         if is_prev_time
           % Handle previous time level (t^n)
           if isempty(FuPrev) || isempty(FvPrev) || isempty(cached_NV) || cached_NV ~= NV
@@ -108,7 +108,7 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
         % Persistent triangulation once per mesh
         persistent DT tri_nv
         if isempty(DT) || isempty(tri_nv) || tri_nv ~= NV
-          DT = delaunayTriangulation(xy1(:,1), xy1(:,2));
+          DT = delaunayTriangulation(xy1(:, 1), xy1(:, 2));
           tri_nv = NV;
         end
 
@@ -123,8 +123,8 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
           tri = DT.ConnectivityList;            % [Nt x 3]
           verts = tri(T(inside), :);            % [Ni x 3] vertex indices
           bc = cartesianToBarycentric(DT, T(inside), pts(inside, :)); % [Ni x 3]
-          Uv = [U(verts(:,1)) U(verts(:,2)) U(verts(:,3))];
-          Vv = [V(verts(:,1)) V(verts(:,2)) V(verts(:,3))];
+          Uv = [U(verts(:, 1)) U(verts(:, 2)) U(verts(:, 3))];
+          Vv = [V(verts(:, 1)) V(verts(:, 2)) V(verts(:, 3))];
           u(inside) = sum(bc .* Uv, 2);
           v(inside) = sum(bc .* Vv, 2);
         end
@@ -159,12 +159,35 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
           dx = xy1(nei, 1) - pts(i, 1);
           dy = xy1(nei, 2) - pts(i, 2);
           d = sqrt(dx .* dx + dy .* dy);
-          w = 1 ./ max(d, eps_w) .^ p;
+          w = 1 ./ max(d, eps_w).^p;
           ws = sum(w);
           u(i) = (w * U(nei)) / ws;
           v(i) = (w * V(nei)) / ws;
         end
         vel = [u, v];
+    end
+  end
+
+  % Helper function for periodic boundary wrapping
+  function Pw = wrap_periodic(P, domain)
+    %WRAP_PERIODIC Apply periodic boundary conditions to particle positions
+    %
+    % INPUTS:
+    %   P      - [N x 2] particle positions
+    %   domain - struct with x_min, x_max, y_min, y_max
+    %
+    % OUTPUT:
+    %   Pw     - [N x 2] wrapped positions
+
+    Pw = P;
+    Lx = domain.x_max - domain.x_min;
+    Ly = domain.y_max - domain.y_min;
+
+    if Lx > 0
+      Pw(:, 1) = domain.x_min + mod(P(:, 1) - domain.x_min, Lx);
+    end
+    if Ly > 0
+      Pw(:, 2) = domain.y_min + mod(P(:, 2) - domain.y_min, Ly);
     end
   end
 
@@ -175,15 +198,26 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
   % Predictor step: estimate position at t^{n+1} using velocity at t^n
   Ppred = Pn + dt * Vn;
 
+  % Apply periodic wrapping to predictor positions if enabled
+  if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
+    Ppred = wrap_periodic(Ppred, domain);
+  end
+
   % Corrector step: evaluate velocity at predicted position and t^{n+1}
   Vnp1 = interp_vel(Ppred, U_now, V_now);        % u(x_pred, t^{n+1})
 
   % Final Heun update: average of velocities at t^n and t^{n+1}
   Pnew = Pn + 0.5 * dt * (Vn + Vnp1);
 
-  % Enforce domain boundaries (clamp to domain limits)
-  Pnew(:, 1) = min(max(Pnew(:, 1), domain.x_min), domain.x_max);
-  Pnew(:, 2) = min(max(Pnew(:, 2), domain.y_min), domain.y_max);
+  % Apply boundary conditions
+  if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
+    % Periodic wrap instead of clamp
+    Pnew = wrap_periodic(Pnew, domain);
+  else
+    % Enforce domain boundaries (clamp to domain limits)
+    Pnew(:, 1) = min(max(Pnew(:, 1), domain.x_min), domain.x_max);
+    Pnew(:, 2) = min(max(Pnew(:, 2), domain.y_min), domain.y_max);
+  end
 
   % Optional obstacle avoidance via step shrinking
   if cfg.tracers.pushback_on_obstacle && ~isempty(fd_obs)
@@ -220,26 +254,32 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
     end
   end
 
-  % Remove particles that have left or are very close to leaving the domain
-  x_coords = Pnew(:, 1);
-  y_coords = Pnew(:, 2);
-  
-  % Add a small margin to remove particles before they get stuck at boundaries
-  boundary_margin = 0.1; % Remove particles within this distance of boundary
-  
-  % Check which particles are still well inside the domain
-  inside_domain = (x_coords >= domain.x_min + boundary_margin) & ...
-                  (x_coords <= domain.x_max - boundary_margin) & ...
-                  (y_coords >= domain.y_min + boundary_margin) & ...
-                  (y_coords <= domain.y_max - boundary_margin);
-  
-  % Keep only particles that are inside the domain
-  tracers = Pnew(inside_domain, :);
-  
-  % Report how many particles were removed (only if some were removed)
-  num_removed = sum(~inside_domain);
-  if num_removed > 0
-    fprintf('Removed %d tracer particles that approached domain boundary\n', num_removed);
+  % Handle boundary conditions: periodic wrapping or removal
+  if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
+    % Periodic boundaries: keep all particles (already wrapped)
+    tracers = Pnew;
+  else
+    % Remove particles that have left or are very close to leaving the domain
+    x_coords = Pnew(:, 1);
+    y_coords = Pnew(:, 2);
+    
+    % Add a small margin to remove particles before they get stuck at boundaries
+    boundary_margin = 0.1; % Remove particles within this distance of boundary
+    
+    % Check which particles are still well inside the domain
+    inside_domain = (x_coords >= domain.x_min + boundary_margin) & ...
+                    (x_coords <= domain.x_max - boundary_margin) & ...
+                    (y_coords >= domain.y_min + boundary_margin) & ...
+                    (y_coords <= domain.y_max - boundary_margin);
+    
+    % Keep only particles that are inside the domain
+    tracers = Pnew(inside_domain, :);
+    
+    % Report how many particles were removed (only if some were removed)
+    num_removed = sum(~inside_domain);
+    if num_removed > 0
+      fprintf('Removed %d tracer particles that approached domain boundary\n', num_removed);
+    end
   end
 
 end

@@ -162,10 +162,13 @@ function config = config(geometry_type)
   config.tracers.integrator = 'heun';           % 'heun' for trapezoidal method
   config.tracers.pushback_on_obstacle = false;   % Prevent crossing into obstacle during advection
   config.tracers.max_pushback_iters = 5;        % Limit for step shrinking when crossing obstacle
-  
+
   % Tracer interpolation performance optimization
   config.tracers.interp_method = 'tri_bary';    % 'tri_bary' (fastest), 'scattered' (fast), or 'idw' (original)
   config.tracers.knn_refresh_interval = 10;     % Steps between full KNN rebuild (IDW mode)
+
+  % Tracer boundary behavior
+  config.tracers.periodic = true;               % Periodic wrap on domain boundaries
 
   % Live visualization (disabled in CI/tests)
   config.visualization.live_enable = true;               % Show live heatmap during simulation
