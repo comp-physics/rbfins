@@ -168,6 +168,15 @@ function config = config(geometry_type)
   config.tracers.knn_refresh_interval = 10;     % Steps between full KNN rebuild (IDW mode)
   config.tracers.periodic = true;               % Periodic wrap on domain boundaries
 
+  % Particle dynamics (one-way Stokes drag coupling)
+  config.tracers.dynamics = 'massless';         % 'massless' (default, current behavior) or 'stokes'
+  config.tracers.rho_f = 1.0;                   % Fluid density (dimensionless)
+  config.tracers.rho_p = 1000.0;                % Particle density (dimensionless)
+  config.tracers.diameter = 1e-3;               % Particle diameter (dimensionless)
+  config.tracers.gravity_enable = false;        % Enable gravitational/buoyancy force
+  config.tracers.g = [0, 0];                    % Gravitational acceleration vector (dimensionless)
+  config.tracers.vel_init = 'fluid';            % Initial particle velocity: 'fluid' or 'zero'
+
   % Live visualization (disabled in CI/tests)
   config.visualization.live_enable = true;               % Show live heatmap during simulation
   config.visualization.live_frequency = 50;              % Update every N steps

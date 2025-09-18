@@ -1,33 +1,60 @@
-function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
+function [tracers, tracer_vel] = advect_tracers(tracers, varargin)
   %ADVECT_TRACERS Advect tracers with Heun's method using fluid at t^n and t^{n+1}
   %
   % This function advances tracer particles using Heun's method (explicit trapezoidal)
   % which is second-order accurate and uses the fluid velocity at both the beginning
-  % and end of the time step. Velocity interpolation uses Inverse Distance Weighting
-  % (IDW) over k nearest neighbors from the scattered velocity grid.
+  % and end of the time step. Supports both massless tracers (follow fluid exactly)
+  % and Stokes particles (one-way coupling with drag and optional gravity).
+  %
+  % USAGE (massless tracers - original behavior):
+  %   tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
+  %
+  % USAGE (Stokes particles - new physics):
+  %   [tracers, tracer_vel] = advect_tracers(tracers, tracer_vel, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
   %
   % INPUTS:
-  %   tracers - [N x 2] tracer positions at t^n
-  %   dt      - time step size
-  %   xy1     - [NV x 2] V-grid coordinates (interior + boundary nodes)
-  %   W_prev  - [2*NV x 1] velocity field at t^n   (stacked [U; V])
-  %   W_now   - [2*NV x 1] velocity field at t^{n+1} (stacked [U; V])
-  %   cfg     - configuration structure (uses cfg.tracers.*)
-  %   fd_obs  - obstacle signed distance function (negative inside), or []
-  %   domain  - struct with x_min, x_max, y_min, y_max
+  %   tracers    - [N x 2] tracer positions at t^n
+  %   tracer_vel - [N x 2] particle velocities at t^n (Stokes mode only)
+  %   dt         - time step size
+  %   xy1        - [NV x 2] V-grid coordinates (interior + boundary nodes)
+  %   W_prev     - [2*NV x 1] velocity field at t^n   (stacked [U; V])
+  %   W_now      - [2*NV x 1] velocity field at t^{n+1} (stacked [U; V])
+  %   cfg        - configuration structure (uses cfg.tracers.*)
+  %   fd_obs     - obstacle signed distance function (negative inside), or []
+  %   domain     - struct with x_min, x_max, y_min, y_max
   %
   % OUTPUTS:
-  %   tracers - [N x 2] tracer positions at t^{n+1}
+  %   tracers    - [N x 2] tracer positions at t^{n+1}
+  %   tracer_vel - [N x 2] particle velocities at t^{n+1} (Stokes mode only)
   %
   % ALGORITHM:
-  %   1. Heun's method: x^{n+1} = x^n + 0.5*dt*(v^n + v^{n+1})
-  %      where v^n = u(x^n, t^n) and v^{n+1} = u(x^n + dt*v^n, t^{n+1})
-  %   2. Velocity interpolation via IDW over k nearest neighbors
-  %   3. Domain boundary enforcement (clamp to domain limits)
-  %   4. Obstacle avoidance via step shrinking if particles enter obstacles
+  %   Massless: x^{n+1} = x^n + 0.5*dt*(u^n + u^{n+1})
+  %             where u^n = u(x^n, t^n) and u^{n+1} = u(x^n + dt*u^n, t^{n+1})
+  %   Stokes:   dX/dt = V, dV/dt = (u(X,t) - V)/tau_p + (1 - rho_f/rho_p)*g
+  %             Integrated with Heun's method using same velocity interpolation
 
   if isempty(tracers)
+    tracer_vel = [];
     return
+  end
+
+  % Parse input arguments to determine mode (massless vs Stokes)
+  if nargin == 8
+    % Massless mode: advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
+    [dt, xy1, W_prev, W_now, cfg, fd_obs, domain] = deal(varargin{:});
+    is_stokes = false;
+    tracer_vel = [];
+  elseif nargin == 9
+    % Stokes mode: advect_tracers(tracers, tracer_vel, dt, xy1, W_prev, W_now, cfg, fd_obs, domain)
+    [tracer_vel, dt, xy1, W_prev, W_now, cfg, fd_obs, domain] = deal(varargin{:});
+    is_stokes = true;
+  else
+    error('Invalid number of arguments. Use 8 for massless mode or 9 for Stokes mode.');
+  end
+
+  % Validate Stokes mode configuration
+  if is_stokes && ~strcmpi(cfg.tracers.dynamics, 'stokes')
+    warning('Stokes mode called but cfg.tracers.dynamics is not ''stokes''. Proceeding with Stokes dynamics.');
   end
 
   % Extract velocity components
@@ -160,8 +187,8 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
           d = sqrt(dx .* dx + dy .* dy);
           w = 1 ./ max(d, eps_w).^p;
           ws = sum(w);
-          u(i) = (w * U(nei)) / ws;
-          v(i) = (w * V(nei)) / ws;
+          u(i) = (w(:)' * U(nei(:))) / ws;
+          v(i) = (w(:)' * V(nei(:))) / ws;
         end
         vel = [u, v];
     end
@@ -190,23 +217,74 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
     end
   end
 
-  % Heun's method (explicit trapezoidal rule)
-  Pn = tracers;                                    % x^n (current positions)
-  Vn = interp_vel(Pn, U_prev, V_prev);           % u(x^n, t^n)
+  % Branch on dynamics mode
+  if is_stokes
+    % Stokes particle dynamics: dX/dt = V, dV/dt = (u(X,t) - V)/tau_p + (1 - rho_f/rho_p)*g
 
-  % Predictor step: estimate position at t^{n+1} using velocity at t^n
-  Ppred = Pn + dt * Vn;
+    % Compute Stokes parameters
+    nu = cfg.simulation.viscosity;              % Kinematic viscosity
+    rho_f = cfg.tracers.rho_f;                  % Fluid density
+    rho_p = cfg.tracers.rho_p;                  % Particle density
+    dp = cfg.tracers.diameter;                  % Particle diameter
+    mu = nu * rho_f;                            % Dynamic viscosity
+    tau_p = (rho_p * dp^2) / (18 * mu);         % Particle response time
 
-  % Apply periodic wrapping to predictor positions if enabled
-  if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
-    Ppred = wrap_periodic(Ppred, domain);
+    % Gravitational acceleration (dimensionless)
+    g = [0, 0];
+    if isfield(cfg.tracers, 'gravity_enable') && cfg.tracers.gravity_enable && ...
+       isfield(cfg.tracers, 'g') && ~isempty(cfg.tracers.g)
+      g = cfg.tracers.g;
+    end
+
+    % Current state
+    Pn = tracers;                               % x^n (current positions)
+    Vn = tracer_vel;                            % V^n (current particle velocities)
+
+    % Interpolate fluid velocity at current positions and time t^n
+    un = interp_vel(Pn, U_prev, V_prev);       % u(x^n, t^n)
+
+    % Right-hand side at t^n: dV/dt = (u - V)/tau_p + (1 - rho_f/rho_p)*g
+    buoyancy_factor = 1 - rho_f / rho_p;
+    Rn = (un - Vn) ./ tau_p + buoyancy_factor .* g;
+
+    % Predictor step
+    Ppred = Pn + dt * Vn;                       % Predicted position
+    Vpred = Vn + dt * Rn;                       % Predicted velocity
+
+    % Apply periodic wrapping to predictor positions if enabled
+    if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
+      Ppred = wrap_periodic(Ppred, domain);
+    end
+
+    % Interpolate fluid velocity at predicted positions and time t^{n+1}
+    unp1 = interp_vel(Ppred, U_now, V_now);    % u(x_pred, t^{n+1})
+
+    % Right-hand side at t^{n+1}
+    Rnp1 = (unp1 - Vpred) ./ tau_p + buoyancy_factor .* g;
+
+    % Heun corrector step
+    Vnew = Vn + 0.5 * dt * (Rn + Rnp1);        % Final particle velocity
+    Pnew = Pn + 0.5 * dt * (Vn + Vnew);        % Final position using average velocity
+
+  else
+    % Massless tracer dynamics (original behavior): follow fluid exactly
+    Pn = tracers;                               % x^n (current positions)
+    Vn = interp_vel(Pn, U_prev, V_prev);       % u(x^n, t^n)
+
+    % Predictor step: estimate position at t^{n+1} using velocity at t^n
+    Ppred = Pn + dt * Vn;
+
+    % Apply periodic wrapping to predictor positions if enabled
+    if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
+      Ppred = wrap_periodic(Ppred, domain);
+    end
+
+    % Corrector step: evaluate velocity at predicted position and t^{n+1}
+    Vnp1 = interp_vel(Ppred, U_now, V_now);    % u(x_pred, t^{n+1})
+
+    % Final Heun update: average of velocities at t^n and t^{n+1}
+    Pnew = Pn + 0.5 * dt * (Vn + Vnp1);
   end
-
-  % Corrector step: evaluate velocity at predicted position and t^{n+1}
-  Vnp1 = interp_vel(Ppred, U_now, V_now);        % u(x_pred, t^{n+1})
-
-  % Final Heun update: average of velocities at t^n and t^{n+1}
-  Pnew = Pn + 0.5 * dt * (Vn + Vnp1);
 
   % Apply boundary conditions
   if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
@@ -226,21 +304,41 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
 
     if any(bad)
       % Apply step shrinking to particles that entered obstacles
-      base = Pn(bad, :);                    % Original positions
-      step = Pnew(bad, :) - base;           % Full step vectors
+      if is_stokes
+        base_pos = Pn(bad, :);              % Original positions
+        base_vel = Vn(bad, :);              % Original velocities
+        step_pos = Pnew(bad, :) - base_pos; % Full position step vectors
+        step_vel = Vnew(bad, :) - base_vel; % Full velocity step vectors
+      else
+        base = Pn(bad, :);                  % Original positions
+        step = Pnew(bad, :) - base;         % Full step vectors
+      end
       scale = 0.5;                          % Step reduction factor
 
       % Iteratively shrink steps until particles are outside obstacles
       for it = 1:cfg.tracers.max_pushback_iters
-        cand = base + scale * step;         % Candidate positions with reduced step
-        d_cand = fd_obs(cand);              % Distance to obstacles
-        ok = d_cand >= 0;                   % Particles now outside obstacles
+        if is_stokes
+          cand_pos = base_pos + scale * step_pos; % Candidate positions with reduced step
+          cand_vel = base_vel + scale * step_vel; % Candidate velocities with reduced step
+          d_cand = fd_obs(cand_pos);              % Distance to obstacles
+        else
+          cand = base + scale * step;             % Candidate positions with reduced step
+          d_cand = fd_obs(cand);                  % Distance to obstacles
+        end
+        ok = d_cand >= 0;                         % Particles now outside obstacles
 
         % Accept positions that are now valid
-        base(ok, :) = cand(ok, :);
-
-        % Further shrink steps for particles still inside
-        step(~ok, :) = scale * step(~ok, :);
+        if is_stokes
+          base_pos(ok, :) = cand_pos(ok, :);
+          base_vel(ok, :) = cand_vel(ok, :);
+          % Further shrink steps for particles still inside
+          step_pos(~ok, :) = scale * step_pos(~ok, :);
+          step_vel(~ok, :) = scale * step_vel(~ok, :);
+        else
+          base(ok, :) = cand(ok, :);
+          % Further shrink steps for particles still inside
+          step(~ok, :) = scale * step(~ok, :);
+        end
 
         % Stop if all particles are now outside
         if all(ok)
@@ -248,8 +346,13 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
         end
       end
 
-      % Update positions for particles that were inside obstacles
-      Pnew(bad, :) = base;
+      % Update positions (and velocities for Stokes) for particles that were inside obstacles
+      if is_stokes
+        Pnew(bad, :) = base_pos;
+        Vnew(bad, :) = base_vel;
+      else
+        Pnew(bad, :) = base;
+      end
     end
   end
 
@@ -257,6 +360,9 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
   if isfield(cfg.tracers, 'periodic') && cfg.tracers.periodic
     % Periodic boundaries: keep all particles (already wrapped)
     tracers = Pnew;
+    if is_stokes
+      tracer_vel = Vnew;
+    end
   else
     % Remove particles that have left or are very close to leaving the domain
     x_coords = Pnew(:, 1);
@@ -273,6 +379,9 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
 
     % Keep only particles that are inside the domain
     tracers = Pnew(inside_domain, :);
+    if is_stokes
+      tracer_vel = Vnew(inside_domain, :);
+    end
 
     % Report how many particles were removed (only if some were removed)
     num_removed = sum(~inside_domain);

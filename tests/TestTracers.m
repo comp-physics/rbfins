@@ -65,38 +65,42 @@ classdef TestTracers < matlab.unittest.TestCase
       methods = {'tri_bary', 'scattered', 'idw'};
       results = cell(length(methods), 1);
 
-      for i = 1:length(methods)
+      % Store testCase reference to avoid clearing issues
+      tc = testCase;
+
+      for method_idx = 1:length(methods)
         % Load config fresh for each test
         cfg = config('cylinder');
         cfg.tracers.enable = true;
         cfg.tracers.num_particles_ci = 20;
         cfg.simulation.num_time_steps_ci = 3;
-        cfg.tracers.interp_method = methods{i};
+        cfg.tracers.interp_method = methods{method_idx};
 
-        % Run short simulation
+        % Run short simulation in try-catch to protect variables
         try
+          % Run simulation and capture results immediately
           simulate;
 
           % Store results (tracers should exist in workspace after simulate)
           if exist('tracers', 'var')
-            results{i} = tracers;
+            results{method_idx} = tracers;
           else
-            error('Tracers not found after simulation');
+            results{method_idx} = MException('TestTracers:NoTracers', 'Tracers not found after simulation');
           end
 
         catch ME
-          % Store error instead of calling verifyFail which might be cleared
-          results{i} = ME;
+          % Store error for later verification
+          results{method_idx} = ME;
         end
       end
 
       % Verify all methods produced results (after all simulations complete)
-      for i = 1:length(methods)
-        if isa(results{i}, 'MException')
-          testCase.verifyFail(sprintf('Simulation failed with %s method: %s', methods{i}, results{i}.message));
+      for method_idx = 1:length(methods)
+        if isa(results{method_idx}, 'MException')
+          tc.verifyFail(sprintf('Simulation failed with %s method: %s', methods{method_idx}, results{method_idx}.message));
         else
-          testCase.verifyTrue(~isempty(results{i}), ...
-                              sprintf('%s method should produce tracer results', methods{i}));
+          tc.verifyTrue(~isempty(results{method_idx}), ...
+                        sprintf('%s method should produce tracer results', methods{method_idx}));
         end
       end
     end
@@ -108,6 +112,9 @@ classdef TestTracers < matlab.unittest.TestCase
       setenv('CI', 'true');
       setenv('MATLAB_TEST', 'true');
       setup_paths();
+
+      % Store testCase reference to avoid clearing issues
+      tc = testCase;
 
       % Test periodic boundaries
       cfg = config('cylinder');
@@ -125,7 +132,7 @@ classdef TestTracers < matlab.unittest.TestCase
           periodic_tracers = tracers;
         end
       catch ME
-        testCase.verifyFail(sprintf('Periodic simulation failed: %s', ME.message));
+        tc.verifyFail(sprintf('Periodic simulation failed: %s', ME.message));
         return
       end
 
@@ -142,19 +149,19 @@ classdef TestTracers < matlab.unittest.TestCase
           nonperiodic_tracers = tracers;
         end
       catch ME
-        testCase.verifyFail(sprintf('Non-periodic simulation failed: %s', ME.message));
+        tc.verifyFail(sprintf('Non-periodic simulation failed: %s', ME.message));
         return
       end
 
       % Verify both modes produced results
-      testCase.verifyTrue(~isempty(periodic_tracers), ...
-                          'Periodic mode should produce tracer results');
-      testCase.verifyTrue(~isempty(nonperiodic_tracers), ...
-                          'Non-periodic mode should produce tracer results');
+      tc.verifyTrue(~isempty(periodic_tracers), ...
+                    'Periodic mode should produce tracer results');
+      tc.verifyTrue(~isempty(nonperiodic_tracers), ...
+                    'Non-periodic mode should produce tracer results');
 
       % Periodic mode should preserve more particles (no removal)
-      testCase.verifyGreaterThanOrEqual(size(periodic_tracers, 1), size(nonperiodic_tracers, 1), ...
-                                        'Periodic mode should preserve at least as many particles as non-periodic mode');
+      tc.verifyGreaterThanOrEqual(size(periodic_tracers, 1), size(nonperiodic_tracers, 1), ...
+                                  'Periodic mode should preserve at least as many particles as non-periodic mode');
     end
 
     function testMatchesGolden(testCase)
@@ -171,30 +178,39 @@ classdef TestTracers < matlab.unittest.TestCase
       setenv('MATLAB_TEST', 'true');
       setup_paths();
 
+      % Store testCase reference to avoid clearing issues
+      tc = testCase;
+
       % Load golden reference
       golden = load(goldenFile);
 
       % Run simulation with same parameters as golden file
       cfg = config('cylinder');
       cfg.tracers.enable = true;
-      cfg.tracers.num_particles_ci = 50;  % Match golden file generation
+      cfg.tracers.num_particles_ci = 30;  % Match golden file (30 tracers)
       cfg.tracers.interp_method = 'tri_bary';
       cfg.tracers.periodic = true;
       cfg.simulation.num_time_steps_ci = 10;
 
       simulate;
 
+      % Verify tracers exist after simulation
+      if ~exist('tracers', 'var')
+        tc.verifyFail('Tracers not found after simulation');
+        return
+      end
+
       % Compare final tracer positions
-      testCase.verifySize(tracers, size(golden.tracers_final), ...
-                          'Tracer array should have same size as golden reference');
+      tc.verifySize(tracers, size(golden.tracers_final), ...
+                    'Tracer array should have same size as golden reference');
 
       % Compare positions with tolerance
       diff = abs(tracers - golden.tracers_final);
       max_diff = max(diff(:));
 
-      testCase.verifyLessThanOrEqual(max_diff, testCase.XY_TOL, ...
-                                     sprintf('Maximum tracer position difference (%.6f) should be within tolerance (%.6f)', ...
-                                             max_diff, testCase.XY_TOL));
+      tc.verifyLessThanOrEqual(max_diff, tc.XY_TOL, ...
+                               sprintf('Maximum tracer position difference (%.6f) should be within tolerance (%.6f)', ...
+                                       max_diff, tc.XY_TOL));
 
       fprintf('✅ Tracer golden test passed: max difference = %.6f\n', max_diff);
     end

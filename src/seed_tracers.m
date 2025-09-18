@@ -27,6 +27,13 @@ function tracers = seed_tracers(cfg, G, isCI, isTest)
     return
   end
 
+  % Set random seed for reproducible tracer seeding
+  if isfield(cfg.simulation, 'random_seed') && ~isempty(cfg.simulation.random_seed)
+    % Use a different seed for tracers to avoid conflicts with mesh generation
+    tracer_seed = cfg.simulation.random_seed + 1000;  % Offset to avoid mesh conflicts
+    rng(tracer_seed);
+  end
+
   % Determine target number of particles
   N_target = cfg.tracers.num_particles;
   if isCI || isTest
