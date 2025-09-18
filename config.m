@@ -163,6 +163,12 @@ function config = config(geometry_type)
   config.tracers.pushback_on_obstacle = true;   % Prevent crossing into obstacle during advection
   config.tracers.max_pushback_iters = 5;        % Limit for step shrinking when crossing obstacle
 
+  % Live visualization (disabled in CI/tests)
+  config.visualization.live_enable = true;               % Show live heatmap during simulation
+  config.visualization.live_frequency = 10;              % Update every N steps
+  config.visualization.heatmap_nx = 200;                 % Heatmap grid resolution in x
+  % ny is inferred from domain aspect ratio to keep pixels square-ish
+
   %% Logging and Debug Parameters
   % Master debug switch - set to true to enable all debug features
   debug_master = false;                                % Master switch for all debug features
