@@ -150,6 +150,12 @@ function config = config(geometry_type)
   config.visualization.plot_tick_x = [-5, 0, 5, 10, 15];
   config.visualization.color_axis_range = 1e-0;
 
+  % Live visualization (disabled in CI/tests)
+  config.visualization.live_enable = true;               % Show live heatmap during simulation
+  config.visualization.live_frequency = 10;              % Update every N steps
+  config.visualization.heatmap_nx = 200;                 % Heatmap grid resolution in x
+  % ny is inferred from domain aspect ratio to keep pixels square-ish
+
   %% Logging and Debug Parameters
   % Master debug switch - set to true to enable all debug features
   debug_master = false;                                % Master switch for all debug features
