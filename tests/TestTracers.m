@@ -14,9 +14,9 @@ classdef TestTracers < matlab.unittest.TestCase
     ABS_TOL = 1e-2      % Absolute tolerance for tracer comparison
   end
 
-  methods
+  methods (Static)
 
-    function goldenFile = getGoldenFilePath(testCase)
+    function goldenFile = getGoldenFilePath()
       % Get the path to the golden reference file for tracers
       goldenFile = fullfile(fileparts(mfilename('fullpath')), 'golden', ...
                             'tracers_cylinder_Re100_Nt10_dt0.01_seed42.mat');
@@ -28,43 +28,43 @@ classdef TestTracers < matlab.unittest.TestCase
 
     function testTracerSeeding(testCase)
       % Test that tracers are seeded correctly outside obstacles
-      
+
       % Set up environment
       setenv('CI', 'true');
       setenv('MATLAB_TEST', 'true');
       setup_paths();
-      
+
       % Load config and build geometry
       cfg = config('cylinder');
       cfg.tracers.enable = true;
       cfg.tracers.num_particles_ci = 50;
-      
+
       G = build_geometry(cfg);
-      
+
       % Seed tracers
       tracers = seed_tracers(cfg, G, true, true);
-      
+
       % Verify tracers are outside obstacle
       distances = G.fd_obs(tracers);
       testCase.verifyTrue(all(distances >= 0), ...
-        'All tracers should be seeded outside obstacles');
-      
+                          'All tracers should be seeded outside obstacles');
+
       % Verify correct number of tracers
       testCase.verifyEqual(size(tracers, 1), cfg.tracers.num_particles_ci, ...
-        'Should seed the correct number of tracers');
+                           'Should seed the correct number of tracers');
     end
 
     function testInterpolationMethods(testCase)
       % Test different interpolation methods produce reasonable results
-      
+
       % Set up environment
       setenv('CI', 'true');
       setenv('MATLAB_TEST', 'true');
       setup_paths();
-      
+
       methods = {'tri_bary', 'scattered', 'idw'};
       results = cell(length(methods), 1);
-      
+
       for i = 1:length(methods)
         % Load config fresh for each test
         cfg = config('cylinder');
@@ -72,53 +72,53 @@ classdef TestTracers < matlab.unittest.TestCase
         cfg.tracers.num_particles_ci = 20;
         cfg.simulation.num_time_steps_ci = 3;
         cfg.tracers.interp_method = methods{i};
-        
+
         % Run short simulation
         try
           simulate;
-          
+
           % Store results (tracers should exist in workspace after simulate)
           if exist('tracers', 'var')
             results{i} = tracers;
           else
             error('Tracers not found after simulation');
           end
-          
+
         catch ME
           % Store error instead of calling verifyFail which might be cleared
           results{i} = ME;
         end
       end
-      
+
       % Verify all methods produced results (after all simulations complete)
       for i = 1:length(methods)
         if isa(results{i}, 'MException')
           testCase.verifyFail(sprintf('Simulation failed with %s method: %s', methods{i}, results{i}.message));
         else
           testCase.verifyTrue(~isempty(results{i}), ...
-            sprintf('%s method should produce tracer results', methods{i}));
+                              sprintf('%s method should produce tracer results', methods{i}));
         end
       end
     end
 
     function testPeriodicBoundaries(testCase)
       % Test periodic vs non-periodic boundary conditions
-      
+
       % Set up environment
       setenv('CI', 'true');
       setenv('MATLAB_TEST', 'true');
       setup_paths();
-      
+
       % Test periodic boundaries
       cfg = config('cylinder');
       cfg.tracers.enable = true;
       cfg.tracers.num_particles_ci = 30;
       cfg.tracers.periodic = true;
       cfg.simulation.num_time_steps_ci = 5;
-      
+
       periodic_tracers = [];
       nonperiodic_tracers = [];
-      
+
       try
         simulate;
         if exist('tracers', 'var')
@@ -126,16 +126,16 @@ classdef TestTracers < matlab.unittest.TestCase
         end
       catch ME
         testCase.verifyFail(sprintf('Periodic simulation failed: %s', ME.message));
-        return;
+        return
       end
-      
+
       % Test non-periodic boundaries
       cfg = config('cylinder');  % Reload config
       cfg.tracers.enable = true;
       cfg.tracers.num_particles_ci = 30;
       cfg.tracers.periodic = false;
       cfg.simulation.num_time_steps_ci = 5;
-      
+
       try
         simulate;
         if exist('tracers', 'var')
@@ -143,37 +143,37 @@ classdef TestTracers < matlab.unittest.TestCase
         end
       catch ME
         testCase.verifyFail(sprintf('Non-periodic simulation failed: %s', ME.message));
-        return;
+        return
       end
-      
+
       % Verify both modes produced results
       testCase.verifyTrue(~isempty(periodic_tracers), ...
-        'Periodic mode should produce tracer results');
+                          'Periodic mode should produce tracer results');
       testCase.verifyTrue(~isempty(nonperiodic_tracers), ...
-        'Non-periodic mode should produce tracer results');
-      
+                          'Non-periodic mode should produce tracer results');
+
       % Periodic mode should preserve more particles (no removal)
       testCase.verifyGreaterThanOrEqual(size(periodic_tracers, 1), size(nonperiodic_tracers, 1), ...
-        'Periodic mode should preserve at least as many particles as non-periodic mode');
+                                        'Periodic mode should preserve at least as many particles as non-periodic mode');
     end
 
     function testMatchesGolden(testCase)
       % Test that tracer system matches golden reference
-      
-      goldenFile = testCase.getGoldenFilePath();
-      
+
+      goldenFile = TestTracers.getGoldenFilePath();
+
       if ~exist(goldenFile, 'file')
         testCase.assumeFail(sprintf('Golden file not found: %s', goldenFile));
       end
-      
+
       % Set up environment
       setenv('CI', 'true');
       setenv('MATLAB_TEST', 'true');
       setup_paths();
-      
+
       % Load golden reference
       golden = load(goldenFile);
-      
+
       % Run simulation with same parameters as golden file
       cfg = config('cylinder');
       cfg.tracers.enable = true;
@@ -181,21 +181,21 @@ classdef TestTracers < matlab.unittest.TestCase
       cfg.tracers.interp_method = 'tri_bary';
       cfg.tracers.periodic = true;
       cfg.simulation.num_time_steps_ci = 10;
-      
+
       simulate;
-      
+
       % Compare final tracer positions
       testCase.verifySize(tracers, size(golden.tracers_final), ...
-        'Tracer array should have same size as golden reference');
-      
+                          'Tracer array should have same size as golden reference');
+
       % Compare positions with tolerance
       diff = abs(tracers - golden.tracers_final);
       max_diff = max(diff(:));
-      
+
       testCase.verifyLessThanOrEqual(max_diff, testCase.XY_TOL, ...
-        sprintf('Maximum tracer position difference (%.6f) should be within tolerance (%.6f)', ...
-                max_diff, testCase.XY_TOL));
-      
+                                     sprintf('Maximum tracer position difference (%.6f) should be within tolerance (%.6f)', ...
+                                             max_diff, testCase.XY_TOL));
+
       fprintf('✅ Tracer golden test passed: max difference = %.6f\n', max_diff);
     end
 
