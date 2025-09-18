@@ -23,10 +23,6 @@ run_matlab_lint() {
         return 0
     else
         echo -e "${RED}[FAILED] MATLAB Code Analyzer found issues${NC}"
-        if [ -f ".github/scripts/lint.log" ]; then
-            echo -e "${YELLOW}Issues found:${NC}"
-            cat .github/scripts/lint.log
-        fi
         return 1
     fi
 }

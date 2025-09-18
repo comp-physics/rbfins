@@ -43,7 +43,7 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
   eps_w = 1e-12;  % Small regularization to avoid division by zero
 
   % Persistent caches for fast interpolation across calls
-  persistent FuPrev FvPrev FuNow FvNow cached_NV step_count cached_idx
+  persistent FuPrev FvPrev FuNow FvNow cached_NV step_count cached_idx DT tri_nv
   if isempty(step_count)
     step_count = 0;
   end
@@ -105,8 +105,7 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
         vel = [u, v];
 
       case 'tri_bary'
-        % Persistent triangulation once per mesh
-        persistent DT tri_nv
+        % Use persistent triangulation (declared at function top level)
         if isempty(DT) || isempty(tri_nv) || tri_nv ~= NV
           DT = delaunayTriangulation(xy1(:, 1), xy1(:, 2));
           tri_nv = NV;
@@ -262,19 +261,19 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
     % Remove particles that have left or are very close to leaving the domain
     x_coords = Pnew(:, 1);
     y_coords = Pnew(:, 2);
-    
+
     % Add a small margin to remove particles before they get stuck at boundaries
     boundary_margin = 0.1; % Remove particles within this distance of boundary
-    
+
     % Check which particles are still well inside the domain
     inside_domain = (x_coords >= domain.x_min + boundary_margin) & ...
                     (x_coords <= domain.x_max - boundary_margin) & ...
                     (y_coords >= domain.y_min + boundary_margin) & ...
                     (y_coords <= domain.y_max - boundary_margin);
-    
+
     % Keep only particles that are inside the domain
     tracers = Pnew(inside_domain, :);
-    
+
     % Report how many particles were removed (only if some were removed)
     num_removed = sum(~inside_domain);
     if num_removed > 0
