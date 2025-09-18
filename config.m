@@ -166,8 +166,6 @@ function config = config(geometry_type)
   % Tracer interpolation performance optimization
   config.tracers.interp_method = 'tri_bary';    % 'tri_bary' (fastest), 'scattered' (fast), or 'idw' (original)
   config.tracers.knn_refresh_interval = 10;     % Steps between full KNN rebuild (IDW mode)
-
-  % Tracer boundary behavior
   config.tracers.periodic = true;               % Periodic wrap on domain boundaries
 
   % Live visualization (disabled in CI/tests)
