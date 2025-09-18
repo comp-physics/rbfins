@@ -35,7 +35,7 @@ function config = config(geometry_type)
   config.simulation.reynolds_number = 100;
   config.simulation.viscosity = 1 / config.simulation.reynolds_number;
   config.simulation.time_step = 1e-2;  % Default time step (may be overridden by geometry)
-  config.simulation.num_time_steps = 5000;
+  config.simulation.num_time_steps = 50;
   config.simulation.num_time_steps_ci = 20;
   config.simulation.random_seed = 42;  % Required for DistMesh reproducibility (uses rand() for rejection method)
   config.simulation.show_progress = true;  % Display time step progress (disabled in CI)
@@ -152,8 +152,8 @@ function config = config(geometry_type)
 
   %% Tracers (Lagrangian point particles advected by the flow)
   config.tracers.enable = true;                 % Enable tracer particles
-  config.tracers.num_particles = 3000;          % Number of tracers (normal runs)
-  config.tracers.num_particles_ci = 300;        % Fewer tracers for CI/tests
+  config.tracers.num_particles = 30;          % Number of tracers (normal runs)
+  config.tracers.num_particles_ci = 30;        % Fewer tracers for CI/tests
   config.tracers.k_neighbors = 20;              % IDW neighbors for velocity interpolation
   config.tracers.idw_power = 2;                 % IDW power (2 = standard)
   config.tracers.obstacle_margin = 3 * config.mesh.boundary_eps; % Seed clearance from obstacles
