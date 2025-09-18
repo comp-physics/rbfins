@@ -183,7 +183,7 @@ classdef TestTracers < matlab.unittest.TestCase
 
       % Load golden reference
       golden = load(goldenFile);
-      
+
       % Verify golden file structure
       tc.verifyTrue(isfield(golden, 'gold'), 'Golden file should contain gold structure');
       gold = golden.gold;

@@ -12,7 +12,7 @@ classdef GoldenFileGenerator
       % Parameters:
       %   geometryType   - String: 'cylinder', 'ellipse', 'rectangle', or 'airfoil'
       %   particleMode   - String: 'tracer' (default) or 'stokes'
-      
+
       if nargin < 2
         particleMode = 'tracer';
       end
@@ -34,7 +34,7 @@ classdef GoldenFileGenerator
       particleMode = partMode;
 
       cfg = config(geometryType);
-      
+
       % Configure particle mode
       cfg.tracers.dynamics = particleMode;
       if strcmpi(particleMode, 'stokes')
@@ -49,7 +49,7 @@ classdef GoldenFileGenerator
         fprintf('Configured for tracer particles: %d particles, %d steps\n', ...
                 cfg.tracers.num_particles_ci, cfg.simulation.num_time_steps_ci);
       end
-      
+
       % Save config for simulate to use
       save('temp_golden_config.mat', 'cfg');
       setenv('LOAD_CFG_FILE', 'temp_golden_config.mat');
@@ -77,7 +77,7 @@ classdef GoldenFileGenerator
       fprintf('  Number of nodes: %d\n', n);
       fprintf('  Max |U|: %.6f\n', max(abs(U)));
       fprintf('  Max |V|: %.6f\n', max(abs(V)));
-      
+
       % Extract tracer data if available
       tracers_final = [];
       tracer_vel_final = [];
@@ -104,7 +104,7 @@ classdef GoldenFileGenerator
       meta.time_step = cfg.simulation.time_step;
       meta.num_time_steps = cfg.simulation.num_time_steps_ci;
       meta.random_seed = cfg.simulation.random_seed;
-      
+
       % Add particle-specific metadata
       meta.tracers_enable = cfg.tracers.enable;
       meta.tracers_dynamics = cfg.tracers.dynamics;
@@ -161,7 +161,7 @@ classdef GoldenFileGenerator
       gold.U = U_sorted;
       gold.V = V_sorted;
       gold.meta = meta;
-      
+
       % Add tracer data if available
       if ~isempty(tracers_final)
         gold.tracers_final = tracers_final;
@@ -181,7 +181,7 @@ classdef GoldenFileGenerator
                                          meta.time_step, meta.random_seed));
 
       save(outFile, 'gold', '-v7');
-      
+
       % Clean up temporary file
       if exist('temp_golden_config.mat', 'file')
         delete('temp_golden_config.mat');
