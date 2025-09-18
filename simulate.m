@@ -733,17 +733,8 @@ while true
   end
 
   % Live max-|V| heatmap every N steps (interactive only)
-  % Debug: Check conditions for live visualization
-  if j <= 3 || mod(j, 50) == 0  % Only show debug for first few steps and every 50 steps
-    fprintf('[debug step %d] Live viz conditions: doPlot=%d, isCI=%d, isTest=%d, live_enable=%d, freq_check=%d\n', ...
-            j, doPlot, isCI, isTest, ...
-            isfield(cfg.visualization, 'live_enable') && cfg.visualization.live_enable, ...
-            mod(j, cfg.visualization.live_frequency) == 0);
-  end
-  
   if doPlot && ~isCI && ~isTest && isfield(cfg.visualization, 'live_enable') && cfg.visualization.live_enable ...
      && mod(j, cfg.visualization.live_frequency) == 0
-    fprintf('Updating live heatmap at step %d\n', j);
     visualization('live_heatmap', cfg, xy1, W(:, j + 1), j, x_min, x_max, y_min, y_max);
   end
 
