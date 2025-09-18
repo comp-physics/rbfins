@@ -74,7 +74,7 @@ function tracers = seed_tracers(cfg, G, isCI, isTest)
     % Take up to remaining needed particles
     n_valid = sum(ok);
     n_take = min(n_valid, N_target - n);
-    
+
     if n_take > 0
       pts_ok = pts(ok, :);
       tracers(n + (1:n_take), :) = pts_ok(1:n_take, :);
@@ -82,7 +82,7 @@ function tracers = seed_tracers(cfg, G, isCI, isTest)
     end
 
     tries = tries + 1;
-    
+
     % Progress reporting
     if mod(tries, 5) == 0 && n < N_target
       fprintf('  Batch %d: found %d/%d tracers (%.1f%% success rate this batch)\n', ...

@@ -33,9 +33,9 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
   % Extract velocity components
   NV = size(xy1, 1);
   U_prev = W_prev(1:NV);      % u-velocity at t^n
-  V_prev = W_prev(NV+1:end);  % v-velocity at t^n
+  V_prev = W_prev(NV + 1:end);  % v-velocity at t^n
   U_now  = W_now(1:NV);       % u-velocity at t^{n+1}
-  V_now  = W_now(NV+1:end);   % v-velocity at t^{n+1}
+  V_now  = W_now(NV + 1:end);   % v-velocity at t^{n+1}
 
   % IDW interpolation parameters
   k = cfg.tracers.k_neighbors;
@@ -52,27 +52,27 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
     %
     % OUTPUT:
     %   vel - [N x 2] interpolated velocities [u, v]
-    
+
     if isempty(pts)
       vel = [];
       return
     end
-    
+
     % Find k nearest neighbors for each query point
     [idx, D] = knnsearch(pts, xy1, k);  % pts as queries, xy1 as references
-    
+
     % Compute IDW weights: w = 1/d^p (with regularization)
     w = 1 ./ max(D, eps_w).^p;          % [N x k] weights
     wsum = sum(w, 2);                   % [N x 1] weight normalization
-    
+
     % Gather velocity values at neighbor nodes
     U_nei = U(idx);  % [N x k] u-velocities at neighbors
     V_nei = V(idx);  % [N x k] v-velocities at neighbors
-    
+
     % Compute weighted averages
     u = sum(w .* U_nei, 2) ./ wsum;     % [N x 1] interpolated u
     v = sum(w .* V_nei, 2) ./ wsum;     % [N x 1] interpolated v
-    
+
     vel = [u, v];                       % [N x 2] velocity vector
   end
 
@@ -98,31 +98,31 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
     % Check which particles have entered obstacles
     dnew = fd_obs(Pnew);
     bad = dnew < 0;  % Particles inside obstacles (negative distance)
-    
+
     if any(bad)
       % Apply step shrinking to particles that entered obstacles
       base = Pn(bad, :);                    % Original positions
       step = Pnew(bad, :) - base;           % Full step vectors
       scale = 0.5;                          % Step reduction factor
-      
+
       % Iteratively shrink steps until particles are outside obstacles
       for it = 1:cfg.tracers.max_pushback_iters
         cand = base + scale * step;         % Candidate positions with reduced step
         d_cand = fd_obs(cand);              % Distance to obstacles
         ok = d_cand >= 0;                   % Particles now outside obstacles
-        
+
         % Accept positions that are now valid
         base(ok, :) = cand(ok, :);
-        
+
         % Further shrink steps for particles still inside
         step(~ok, :) = scale * step(~ok, :);
-        
+
         % Stop if all particles are now outside
         if all(ok)
           break
         end
       end
-      
+
       % Update positions for particles that were inside obstacles
       Pnew(bad, :) = base;
     end
