@@ -245,7 +245,7 @@ function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_m
   drawnow;
 end
 
-function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min, y_max)
+function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min, y_max, tracers)
   %VISUALIZE_LIVE_HEATMAP Live interpolated velocity magnitude heatmap
   %
   % This function creates a live-updating heatmap showing the velocity magnitude
@@ -258,6 +258,12 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
   %   W_step    - Current velocity vector [2*Nv x 1] at this step (stacked [U; V])
   %   step_idx  - Current time step index (for title)
   %   x_min, x_max, y_min, y_max - Domain bounds
+  %   tracers   - (Optional) [N x 2] tracer particle positions
+
+  % Handle optional tracers argument
+  if nargin < 9
+    tracers = [];
+  end
 
   % Extract velocity components
   Nv = size(xy1, 1);
@@ -357,6 +363,14 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
     grid(ax, 'on');
     grid(ax, 'minor');
 
+    % Overlay tracer particles if available
+    if ~isempty(tracers) && cfg.tracers.enable
+      hold(ax, 'on');
+      scatter(ax, tracers(:, 1), tracers(:, 2), 12, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.8, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+      hold(ax, 'off');
+    end
+
   else
     % Update existing figure
     ax = fig.CurrentAxes;
@@ -375,6 +389,21 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
     title(ax, sprintf('Velocity Magnitude |V| — step %d', step_idx));
     apply_xy_axes(cfg, ax, x_min, x_max, y_min, y_max);
     clim(ax, [0, cmax]);
+
+    % Update tracer particles (remove old ones first to avoid accumulation)
+    tracer_scatter = findobj(ax, 'Type', 'scatter');
+    % Remove all existing tracer scatter plots
+    if ~isempty(tracer_scatter)
+      delete(tracer_scatter);
+    end
+    
+    % Add current tracer positions if enabled
+    if ~isempty(tracers) && cfg.tracers.enable
+      hold(ax, 'on');
+      scatter(ax, tracers(:, 1), tracers(:, 2), 12, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.8, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+      hold(ax, 'off');
+    end
   end
 
   % Update display with rate limiting to avoid excessive redraws

@@ -746,7 +746,7 @@ while true
   % Live max-|V| heatmap every N steps (interactive only)
   if doPlot && ~isCI && ~isTest && isfield(cfg.visualization, 'live_enable') && cfg.visualization.live_enable && ...
      mod(j, cfg.visualization.live_frequency) == 0
-    visualization('live_heatmap', cfg, xy1, W(:, j + 1), j, x_min, x_max, y_min, y_max);
+    visualization('live_heatmap', cfg, xy1, W(:, j + 1), j, x_min, x_max, y_min, y_max, tracers);
   end
 
   % Advance simulation time (using current dt, which may have been adapted)

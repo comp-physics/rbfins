@@ -128,6 +128,26 @@ function tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, fd_obs, 
     end
   end
 
-  tracers = Pnew;
+  % Remove particles that have left or are very close to leaving the domain
+  x_coords = Pnew(:, 1);
+  y_coords = Pnew(:, 2);
+  
+  % Add a small margin to remove particles before they get stuck at boundaries
+  boundary_margin = 0.1; % Remove particles within this distance of boundary
+  
+  % Check which particles are still well inside the domain
+  inside_domain = (x_coords >= domain.x_min + boundary_margin) & ...
+                  (x_coords <= domain.x_max - boundary_margin) & ...
+                  (y_coords >= domain.y_min + boundary_margin) & ...
+                  (y_coords <= domain.y_max - boundary_margin);
+  
+  % Keep only particles that are inside the domain
+  tracers = Pnew(inside_domain, :);
+  
+  % Report how many particles were removed (only if some were removed)
+  num_removed = sum(~inside_domain);
+  if num_removed > 0
+    fprintf('Removed %d tracer particles that approached domain boundary\n', num_removed);
+  end
 
 end
