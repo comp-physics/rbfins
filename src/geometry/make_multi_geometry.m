@@ -162,6 +162,9 @@ function G = make_multi_geometry(cfg)
   G.idx_far_boundaries_V = idx_far_boundaries_V; % Velocity nodes far from boundaries
   G.idx_far_boundaries_P = idx_far_boundaries_P; % Pressure nodes far from boundaries
 
+  % Obstacle union signed distance (negative inside any obstacle)
+  G.fd_obs = fd_obs_union;
+
   % Store obstacle configuration for reference
   G.obstacles = obstacles;
   G.num_obstacles = num_obstacles;

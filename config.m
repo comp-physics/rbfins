@@ -150,6 +150,19 @@ function config = config(geometry_type)
   config.visualization.plot_tick_x = [-5, 0, 5, 10, 15];
   config.visualization.color_axis_range = 1e-0;
 
+  %% Tracers (Lagrangian point particles advected by the flow)
+  config.tracers.enable = true;                 % Enable tracer particles
+  config.tracers.num_particles = 3000;          % Number of tracers (normal runs)
+  config.tracers.num_particles_ci = 300;        % Fewer tracers for CI/tests
+  config.tracers.k_neighbors = 20;              % IDW neighbors for velocity interpolation
+  config.tracers.idw_power = 2;                 % IDW power (2 = standard)
+  config.tracers.obstacle_margin = 3 * config.mesh.boundary_eps; % Seed clearance from obstacles
+  config.tracers.wall_margin = 3 * config.mesh.boundary_eps;     % Seed clearance from walls/domain
+  config.tracers.max_seed_tries = 20;           % Try this many batches before stopping early
+  config.tracers.integrator = 'heun';           % 'heun' for trapezoidal method
+  config.tracers.pushback_on_obstacle = true;   % Prevent crossing into obstacle during advection
+  config.tracers.max_pushback_iters = 5;        % Limit for step shrinking when crossing obstacle
+
   %% Logging and Debug Parameters
   % Master debug switch - set to true to enable all debug features
   debug_master = false;                                % Master switch for all debug features

@@ -183,4 +183,7 @@ function G = make_ellipse_geometry(cfg)
   G.idx_far_boundaries_V = idx_far_boundaries_V; % Velocity nodes far from boundaries
   G.idx_far_boundaries_P = idx_far_boundaries_P; % Pressure nodes far from boundaries
 
+  % Obstacle signed distance function (negative inside ellipse)
+  G.fd_obs = @(p) dellipse(p, 0, 0, a, b);
+
 end

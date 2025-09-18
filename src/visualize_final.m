@@ -1,4 +1,4 @@
-function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_max, Dx, Dy)
+function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_max, Dx, Dy, tracers)
   %VISUALIZE_FINAL Create visualization of final simulation results
   %
   % This function creates a plot of the final vorticity field if plotting is enabled.
@@ -15,6 +15,12 @@ function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_ma
   %   y_max    - Maximum y-coordinate of domain
   %   Dx       - RBF-FD differentiation matrix for d/dx operator
   %   Dy       - RBF-FD differentiation matrix for d/dy operator
+  %   tracers  - (Optional) [N x 2] tracer particle positions
+
+  % Handle optional tracers argument
+  if nargin < 11
+    tracers = [];
+  end
 
   % Only plot if plotting is enabled
   if ~doPlot
@@ -80,6 +86,13 @@ function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_ma
   grid on;
   grid minor;
 
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+            'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+    fprintf('Overlaid %d tracer particles on vorticity plot\n', size(tracers, 1));
+  end
+
   drawnow; % Update display immediately
 
   %% Plot u-velocity component
@@ -113,6 +126,12 @@ function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_ma
   colormap(jet);
   grid on;
   grid minor;
+
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+            'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+  end
 
   fprintf('U-velocity field statistics:\n');
   u_min = min(U_final);
@@ -158,6 +177,12 @@ function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_ma
   grid on;
   grid minor;
 
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+            'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+  end
+
   fprintf('V-velocity field statistics:\n');
   v_min = min(V_final);
   v_max = max(V_final);
@@ -201,6 +226,12 @@ function visualize_final(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_ma
   colormap(jet);
   grid on;
   grid minor;
+
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+            'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+  end
 
   fprintf('Velocity magnitude statistics:\n');
   fprintf('  Min |V|: %.6f\n', min(velocity_magnitude));

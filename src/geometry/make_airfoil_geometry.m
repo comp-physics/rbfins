@@ -254,4 +254,7 @@ function G = make_airfoil_geometry(cfg)
   G.idx_far_boundaries_V = idx_far_boundaries_V; % Velocity nodes far from boundaries
   G.idx_far_boundaries_P = idx_far_boundaries_P; % Pressure nodes far from boundaries
 
+  % Obstacle signed distance function (negative inside airfoil)
+  G.fd_obs = @(p) dairfoil(p, airfoil_x_center, airfoil_y_center, naca_digits, chord_length, angle_of_attack);
+
 end

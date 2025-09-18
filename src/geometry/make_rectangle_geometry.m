@@ -226,4 +226,7 @@ function G = make_rectangle_geometry(cfg)
   G.idx_far_boundaries_V = idx_far_boundaries_V; % Velocity nodes far from boundaries
   G.idx_far_boundaries_P = idx_far_boundaries_P; % Pressure nodes far from boundaries
 
+  % Obstacle signed distance function (negative inside rounded rectangle)
+  G.fd_obs = @(p) drounded_rectangle(p, rect_x_center, rect_y_center, rect_width, rect_height, corner_radius);
+
 end

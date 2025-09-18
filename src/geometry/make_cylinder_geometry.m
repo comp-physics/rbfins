@@ -161,4 +161,7 @@ function G = make_cylinder_geometry(cfg)
   G.idx_far_boundaries_V = idx_far_boundaries_V; % Velocity nodes far from boundaries
   G.idx_far_boundaries_P = idx_far_boundaries_P; % Pressure nodes far from boundaries
 
+  % Obstacle signed distance function (negative inside obstacle, ~0 on surface)
+  G.fd_obs = @(p) dcircle(p, 0, 0, radius);
+
 end

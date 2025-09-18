@@ -306,6 +306,9 @@ else
 end
 [W, p0] = init_state(xy1, xy1_s, boundary_obs, Nt_alloc);
 
+% Initialize tracers (seed outside obstacles)
+tracers = seed_tracers(cfg, G, isCI, isTest);
+
 % Define useful index lengths for boundary handling
 L_B = length(boundary_obs) + length(boundary_in);   % Total special boundaries
 L_B_y = length(boundary_y);   % Wall boundaries
@@ -378,6 +381,14 @@ while true
       stability_diagnostics('save_debug_snapshot', cfg, j, xy1, W, p0, dt, Dx, Dy, D0_12_x, D0_12_y, G);
     end
     rethrow(ME);
+  end
+
+  % Advect tracers with latest velocity field (Heun: uses W(:,j) and W(:,j+1))
+  if cfg.tracers.enable && ~isempty(tracers)
+    W_prev = W(:, j);
+    W_now  = W(:, j + 1);
+    domain_struct = struct('x_min', x_min, 'x_max', x_max, 'y_min', y_min, 'y_max', y_max);
+    tracers = advect_tracers(tracers, dt, xy1, W_prev, W_now, cfg, G.fd_obs, domain_struct);
   end
 
   % Comprehensive instability detection
@@ -840,4 +851,4 @@ end
 fprintf('=====================================\n\n');
 
 %% 11) Visualization of final results
-visualize_final(cfg, doPlot, xy1, W0, Nt, x_min, x_max, y_min, y_max, Dx, Dy);
+visualize_final(cfg, doPlot, xy1, W0, Nt, x_min, x_max, y_min, y_max, Dx, Dy, tracers);
