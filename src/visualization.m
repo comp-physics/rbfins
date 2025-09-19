@@ -37,23 +37,33 @@ function varargout = visualization(action, varargin)
   end
 end
 
-function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_max, Dx, Dy)
+function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_min, y_max, Dx, Dy, tracers, tracer_vel)
   %VISUALIZE_FINAL_RESULTS Create visualization of final simulation results
   %
   % This function creates plots of the final vorticity field and velocity components.
   %
   % INPUTS:
-  %   cfg      - Configuration structure
-  %   doPlot   - Boolean indicating if plotting should be enabled
-  %   xy1      - Complete velocity grid coordinates
-  %   W_final  - Final velocity solution vector [U; V] (single time step)
-  %   ~        - Number of time steps (unused, kept for compatibility)
-  %   x_min    - Minimum x-coordinate of domain
-  %   x_max    - Maximum x-coordinate of domain
-  %   y_min    - Minimum y-coordinate of domain
-  %   y_max    - Maximum y-coordinate of domain
-  %   Dx       - RBF-FD differentiation matrix for d/dx operator
-  %   Dy       - RBF-FD differentiation matrix for d/dy operator
+  %   cfg        - Configuration structure
+  %   doPlot     - Boolean indicating if plotting should be enabled
+  %   xy1        - Complete velocity grid coordinates
+  %   W_final    - Final velocity solution vector [U; V] (single time step)
+  %   ~          - Number of time steps (unused, kept for compatibility)
+  %   x_min      - Minimum x-coordinate of domain
+  %   x_max      - Maximum x-coordinate of domain
+  %   y_min      - Minimum y-coordinate of domain
+  %   y_max      - Maximum y-coordinate of domain
+  %   Dx         - RBF-FD differentiation matrix for d/dx operator
+  %   Dy         - RBF-FD differentiation matrix for d/dy operator
+  %   tracers    - (Optional) [N x 2] tracer particle positions
+  %   tracer_vel - (Optional) [N x 2] tracer particle velocities (Stokes mode)
+
+  % Handle optional arguments
+  if nargin < 12
+    tracers = [];
+  end
+  if nargin < 13
+    tracer_vel = [];
+  end
 
   % Only plot if plotting is enabled
   if ~doPlot
@@ -111,6 +121,22 @@ function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_m
   colorbar; % Add colorbar for vorticity
   grid on;
   grid minor;
+
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    if ~isempty(tracer_vel) && strcmpi(cfg.tracers.dynamics, 'stokes')
+      % Color Stokes particles by velocity magnitude
+      vel_mag = sqrt(tracer_vel(:, 1).^2 + tracer_vel(:, 2).^2);
+      scatter(tracers(:, 1), tracers(:, 2), 12, vel_mag, 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.3, 'DisplayName', sprintf('Stokes particles (%d)', size(tracers, 1)));
+      fprintf('Overlaid %d Stokes particles colored by velocity magnitude on vorticity plot\n', size(tracers, 1));
+    else
+      scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+      fprintf('Overlaid %d tracer particles on vorticity plot\n', size(tracers, 1));
+    end
+  end
+
   drawnow; % Update display immediately
 
   %% Plot 2: U-Velocity Component
@@ -138,6 +164,19 @@ function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_m
   colormap(jet);
   grid on;
   grid minor;
+
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    if ~isempty(tracer_vel) && strcmpi(cfg.tracers.dynamics, 'stokes')
+      % Color Stokes particles by velocity magnitude
+      vel_mag = sqrt(tracer_vel(:, 1).^2 + tracer_vel(:, 2).^2);
+      scatter(tracers(:, 1), tracers(:, 2), 12, vel_mag, 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.3, 'DisplayName', sprintf('Stokes particles (%d)', size(tracers, 1)));
+    else
+      scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+    end
+  end
 
   fprintf('U-velocity field statistics:\n');
   fprintf('  Min u-velocity: %.6f\n', min(U_final));
@@ -172,6 +211,19 @@ function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_m
   grid on;
   grid minor;
 
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    if ~isempty(tracer_vel) && strcmpi(cfg.tracers.dynamics, 'stokes')
+      % Color Stokes particles by velocity magnitude
+      vel_mag = sqrt(tracer_vel(:, 1).^2 + tracer_vel(:, 2).^2);
+      scatter(tracers(:, 1), tracers(:, 2), 12, vel_mag, 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.3, 'DisplayName', sprintf('Stokes particles (%d)', size(tracers, 1)));
+    else
+      scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+    end
+  end
+
   fprintf('V-velocity field statistics:\n');
   fprintf('  Min v-velocity: %.6f\n', min(V_final));
   fprintf('  Max v-velocity: %.6f\n', max(V_final));
@@ -205,6 +257,19 @@ function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_m
   grid on;
   grid minor;
 
+  % Overlay tracer particles if available
+  if ~isempty(tracers) && cfg.tracers.enable
+    if ~isempty(tracer_vel) && strcmpi(cfg.tracers.dynamics, 'stokes')
+      % Color Stokes particles by velocity magnitude
+      vel_mag = sqrt(tracer_vel(:, 1).^2 + tracer_vel(:, 2).^2);
+      scatter(tracers(:, 1), tracers(:, 2), 12, vel_mag, 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.3, 'DisplayName', sprintf('Stokes particles (%d)', size(tracers, 1)));
+    else
+      scatter(tracers(:, 1), tracers(:, 2), 8, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+              'LineWidth', 0.5, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+    end
+  end
+
   fprintf('Velocity magnitude statistics:\n');
   fprintf('  Min |V|: %.6f\n', min(velocity_magnitude));
   fprintf('  Max |V|: %.6f\n', max(velocity_magnitude));
@@ -213,7 +278,7 @@ function visualize_final_results(cfg, doPlot, xy1, W_final, ~, x_min, x_max, y_m
   drawnow;
 end
 
-function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min, y_max)
+function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min, y_max, tracers, tracer_vel)
   %VISUALIZE_LIVE_HEATMAP Live interpolated velocity magnitude heatmap
   %
   % This function creates a live-updating heatmap showing the velocity magnitude
@@ -221,11 +286,21 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
   % interpolation to create a smooth field over a regular grid.
   %
   % INPUTS:
-  %   cfg       - Configuration struct containing visualization parameters
-  %   xy1       - Velocity grid coordinates [Nv x 2]
-  %   W_step    - Current velocity vector [2*Nv x 1] at this step (stacked [U; V])
-  %   step_idx  - Current time step index (for title)
+  %   cfg        - Configuration struct containing visualization parameters
+  %   xy1        - Velocity grid coordinates [Nv x 2]
+  %   W_step     - Current velocity vector [2*Nv x 1] at this step (stacked [U; V])
+  %   step_idx   - Current time step index (for title)
   %   x_min, x_max, y_min, y_max - Domain bounds
+  %   tracers    - (Optional) [N x 2] tracer particle positions
+  %   tracer_vel - (Optional) [N x 2] tracer particle velocities (Stokes mode)
+
+  % Handle optional arguments
+  if nargin < 9
+    tracers = [];
+  end
+  if nargin < 10
+    tracer_vel = [];
+  end
 
   % Extract velocity components
   Nv = size(xy1, 1);
@@ -325,6 +400,21 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
     grid(ax, 'on');
     grid(ax, 'minor');
 
+    % Overlay tracer particles if available
+    if ~isempty(tracers) && cfg.tracers.enable
+      hold(ax, 'on');
+      if ~isempty(tracer_vel) && strcmpi(cfg.tracers.dynamics, 'stokes')
+        % Color Stokes particles by velocity magnitude
+        vel_mag = sqrt(tracer_vel(:, 1).^2 + tracer_vel(:, 2).^2);
+        scatter(ax, tracers(:, 1), tracers(:, 2), 15, vel_mag, 'filled', 'MarkerEdgeColor', 'k', ...
+                'LineWidth', 0.5, 'DisplayName', sprintf('Stokes particles (%d)', size(tracers, 1)));
+      else
+        scatter(ax, tracers(:, 1), tracers(:, 2), 12, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+                'LineWidth', 0.8, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+      end
+      hold(ax, 'off');
+    end
+
   else
     % Update existing figure
     ax = fig.CurrentAxes;
@@ -343,6 +433,28 @@ function visualize_live_heatmap(cfg, xy1, W_step, step_idx, x_min, x_max, y_min,
     title(ax, sprintf('Velocity Magnitude |V| — step %d', step_idx));
     apply_xy_axes(cfg, ax, x_min, x_max, y_min, y_max);
     clim(ax, [0, cmax]);
+
+    % Update tracer particles (remove old ones first to avoid accumulation)
+    tracer_scatter = findobj(ax, 'Type', 'scatter');
+    % Remove all existing tracer scatter plots
+    if ~isempty(tracer_scatter)
+      delete(tracer_scatter);
+    end
+
+    % Add current tracer positions if enabled
+    if ~isempty(tracers) && cfg.tracers.enable
+      hold(ax, 'on');
+      if ~isempty(tracer_vel) && strcmpi(cfg.tracers.dynamics, 'stokes')
+        % Color Stokes particles by velocity magnitude
+        vel_mag = sqrt(tracer_vel(:, 1).^2 + tracer_vel(:, 2).^2);
+        scatter(ax, tracers(:, 1), tracers(:, 2), 15, vel_mag, 'filled', 'MarkerEdgeColor', 'k', ...
+                'LineWidth', 0.5, 'DisplayName', sprintf('Stokes particles (%d)', size(tracers, 1)));
+      else
+        scatter(ax, tracers(:, 1), tracers(:, 2), 12, 'w', 'filled', 'MarkerEdgeColor', 'k', ...
+                'LineWidth', 0.8, 'DisplayName', sprintf('Tracers (%d)', size(tracers, 1)));
+      end
+      hold(ax, 'off');
+    end
   end
 
   % Update display with rate limiting to avoid excessive redraws

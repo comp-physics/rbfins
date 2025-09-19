@@ -61,6 +61,6 @@ end
 
 fclose(fid);
 if hasIssues
-    error('Code Analyzer found issues. See .github/scripts/lint.log.');
+    error('Code Analyzer found issues.');
 end
 end
